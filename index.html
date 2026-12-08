@@ -316,10 +316,11 @@ else col+=uSpec*pow(max(dot(n,h),0.),40.)*vec3(.5,.6,.8);
 float dist=length(uCam-vW);float f=1.-exp(-pow(dist/uFogD,1.5));
 f*=mix(1.,.55,clamp(vW.y/4000.,0.,1.));
 o=vec4(mix(col,uFog,clamp(f,0.,1.)),uAlpha);}`);
-const NAA=1536,aa=[];// scattered over all of Chicago's land: in streets, parks and on rooftops
-{let tries=0;while(aa.length<NAA&&tries<300000){tries++;const x=rnd(-HALF*.95,HALF*.95),z=rnd(-HALF*.95,HALF*.95),g=groundAt(x,z);if(g<2.5)continue;
- if(inApt(x,z,500))continue;const b=bldAt(x,z);let y=g;if(b>0){if([[6,0],[-6,0],[0,6],[0,-6]].some(([dx,dz])=>Math.abs(bldAt(x+dx,z+dz)-b)>.5))continue;y=b}
- else if([[6,0],[-6,0],[0,6],[0,-6]].some(([dx,dz])=>bldAt(x+dx,z+dz)>0))continue;aa.push({p:[x,y-.4,z],yaw:rnd(6.28),pit:.3,cd:rnd(1,5),side:0})}}
+const NAA=6144,aa=[];// spread evenly over Chicago's land: one per cell of a jittered grid, in streets, parks or on rooftops
+{let land=0;for(let k=0;k<N*N;k++)if((MAP.mask[k>>3]>>(k&7))&1)land++;const L=HALF*.97,GS=Math.sqrt(land/(N*N)*(2*HALF)**2/NAA)*.98;
+ const ok=(x,z)=>{const g=groundAt(x,z);if(g<2.5||inApt(x,z,500))return null;const b=bldAt(x,z);
+  if(b>0)return[[6,0],[-6,0],[0,6],[0,-6]].some(([dx,dz])=>Math.abs(bldAt(x+dx,z+dz)-b)>.5)?null:b;return[[6,0],[-6,0],[0,6],[0,-6]].some(([dx,dz])=>bldAt(x+dx,z+dz)>0)?null:g};
+ for(let cz=-L;cz<L;cz+=GS)for(let cx=-L;cx<L;cx+=GS)for(let t=0;t<12;t++){const x=cx+rnd(GS),z=cz+rnd(GS),y=ok(x,z);if(y===null)continue;aa.push({p:[x,y-.4,z],yaw:rnd(6.28),pit:.3,cd:rnd(1,5),side:0});break}}
 const aaMesh=(()=>{const P=[],Nn=[],C=[],Pt=[];
  const tri=(a,b,c,col,pt)=>{const n=norm(cross(sub(b,a),sub(c,a)));P.push(...a,...b,...c);for(let k=0;k<3;k++){Nn.push(...n);C.push(...col);Pt.push(pt)}};
  const quad=(a,b,c,d,col,pt)=>{tri(a,b,c,col,pt);tri(a,c,d,col,pt)};
@@ -337,7 +338,7 @@ const aaMesh=(()=>{const P=[],Nn=[],C=[],Pt=[];
  const off=new Float32Array(aa.length*3);aa.forEach((g,i)=>off.set(g.p,i*3));buf(off,4,3,1);
  const aim=new Float32Array(aa.length*2),aimB=buf(aim,5,2,1,gl.DYNAMIC_DRAW);gl.bindVertexArray(null);
  return{vao,n:P.length/3,aim,aimB}})();
-const bolts=[];
+const bolts=[],AA_REACH=1524;let aaSaid=0;// AA bolts reach the jet below 5,000 ft
 const rainbow=h=>{const f=n=>{const k=(n+h*6)%6;return 1-Math.max(0,Math.min(k,4-k,1))};return[f(5),f(3),f(1)]};
 function updateAA(dt){const on=pl&&pl.alive;
  for(const g of aa){if(!on)continue;const piv=[g.p[0],g.p[1]+2.6,g.p[2]],to=sub(pl.pos,piv),d=len(to);if(d>3500)continue;
@@ -345,11 +346,11 @@ function updateAA(dt){const on=pl&&pl.alive;
   g.yaw+=clamp(dy,-1.6*dt,1.6*dt);g.pit+=clamp(Math.max(tp,.03)-g.pit,-dt,dt);g.cd-=dt;
   if(g.cd<=0&&Math.abs(dy)<.15&&tp>.05&&bolts.length<180){g.cd=rnd(2.5,5);g.side^=1;
    const f=[Math.sin(g.yaw)*Math.cos(g.pit),Math.sin(g.pit),Math.cos(g.yaw)*Math.cos(g.pit)],r=[Math.cos(g.yaw),0,-Math.sin(g.yaw)];
-   const mz=add(add(piv,mul(r,g.side?.75:-.75)),mul(f,10.6)),aim=norm(sub(add(pl.pos,mul(pl.fwd,pl.speed*d/900)),mz)),h=rnd();
-   bolts.push({p:mz,dir:aim,t:0,stop:Math.min(d*rnd(.5,.85),d-250),hue:h});emit(fire,mz,mul(f,30),.15,7,14,[...rainbow(h),1],[1,1,1,0]);if(flashes.length<20)flashes.push({p:mz,r:70,c:rainbow(h),i:2.5,life:.15,ml:.15})}}
+   const reach=pl.pos[1]<AA_REACH,lead=add(add(pl.pos,mul(pl.fwd,pl.speed*d/900)),reach?mul(rndDir(),rnd(0,40)):[0,0,0]),mz=add(add(piv,mul(r,g.side?.75:-.75)),mul(f,10.6)),aim=norm(sub(lead,mz)),h=rnd();
+   bolts.push({p:mz,dir:aim,t:0,stop:reach?len(sub(lead,mz)):Math.min(d*rnd(.5,.85),d-250),hue:h,hit:reach});emit(fire,mz,mul(f,30),.15,7,14,[...rainbow(h),1],[1,1,1,0]);if(flashes.length<20)flashes.push({p:mz,r:70,c:rainbow(h),i:2.5,life:.15,ml:.15})}}
  for(let i=bolts.length-1;i>=0;i--){const b=bolts[i];b.t+=900*dt;if(b.t<b.stop)continue;const hd=add(b.p,mul(b.dir,b.stop));
   for(let k=0;k<14;k++){const c=rainbow((b.hue+k/14)%1);emit(fire,hd,add(mul(b.dir,90),mul(rndDir(),rnd(20,70))),rnd(.4,.9),5,.5,[...c,1],[...c,0])}
-  emit(fire,hd,[0,0,0],.2,16,30,[1,1,1,.8],[1,1,1,0]);bolts[i]=bolts[bolts.length-1];bolts.pop()}}
+  emit(fire,hd,[0,0,0],.2,16,30,[1,1,1,.8],[1,1,1,0]);if(b.hit&&!freeplay&&state==='play'&&pl.alive&&len(sub(hd,pl.pos))<24){pl.hp-=.7;shake=Math.max(shake,.5);if(time-aaSaid>2){aaSaid=time;say('AA HIT','r')}if(pl.hp<=0){lastHitBy='';killPlayer()}}bolts[i]=bolts[bolts.length-1];bolts.pop()}}
 function putBolts(){for(const b of bolts){const L=Math.min(120,b.t),fade=clamp((b.stop-b.t)/160,.35,1);
  for(let k=0;k<24;k++){const pp=add(b.p,mul(b.dir,b.t-L*k/23)),c=rainbow((b.hue+k/24+time*1.5)%1);put(pp,c[0],c[1],c[2],1-k/30,4.2*fade*(1-k/34))}}}
 function drawAA(){for(let i=0;i<aa.length;i++){aaMesh.aim[i*2]=aa[i].yaw;aaMesh.aim[i*2+1]=aa[i].pit}
@@ -742,7 +743,7 @@ function plane(pos,fwd,speed){const o={pos,fwd:norm(fwd),up:[0,1,0],right:[1,0,0
 function steer(o,d,rate,dt){o.fwd=turn(o.fwd,d,rate*dt);const lat=clamp(dot(d,o.right)*3,-1,1),bank=lat*1.15;
  let fr=cross(o.fwd,Y);fr=len(fr)<.01?o.right:norm(fr);const tu=norm(add(mul(Y,Math.cos(bank)),mul(fr,Math.sin(bank))));
  o.up=norm(lerpV(o.up,tu,Math.min(1,dt*3)));ortho(o)}
-const GOAL=20,LOCK=.5,NE=8;
+const GOAL=20,LOCK=.5,NE=8,CEIL=30480;// 100,000 ft
 let freeplay=false,pl,enemies=[],missiles=[],bullets=[],target=null,lockT=0,score=0,kills=0,time=0,state='menu',overT=0,msgs=[],shake=0,gunCd=0,camMode=0,invert=false,pylonSide=0;
 function spawnEnemy(e,near){const a=rnd(Math.PI*2),d=near?rnd(3000,6500):rnd(1500,7000),c=near?pl.pos:ACT;
  let x=c[0]+Math.cos(a)*d,z=c[2]+Math.sin(a)*d;x=clamp(x,-HALF*.85,HALF*.85);z=clamp(z,-HALF*.85,HALF*.85)
@@ -800,12 +801,15 @@ function killPlayer(){killedBy=lastHitBy;explode(pl.pos,2);pl.alive=false;state=
 
 // ---------- update ----------
 function updatePlayer(dt){const I=readInput(),c=pl.ctl,k=Math.min(1,dt*6);c.p+=(I.p-c.p)*k;c.r+=(I.r-c.r)*k;c.y+=(I.y-c.y)*k;
- const auth=clamp(pl.speed/230,.45,1.15);pitch(pl,c.p*1.2*auth*dt);roll(pl,c.r*3.1*dt);yaw(pl,c.y*.45*dt);ortho(pl);
+ // service ceiling 100,000 ft: above it the air is too thin, so thrust and control authority fade and the jet stalls, nose dropping, until it falls back below
+ const stT=clamp((pl.pos[1]-CEIL)/900,0,1);pl.stall=(pl.stall||0)+(stT-(pl.stall||0))*Math.min(1,dt*(stT>(pl.stall||0)?.6:1.2));const st=pl.stall;
+ const auth=clamp(pl.speed/230,.45,1.15)*(1-.85*st);pitch(pl,c.p*1.2*auth*dt);roll(pl,c.r*3.1*dt);yaw(pl,c.y*.45*dt);ortho(pl);
  if(I.up)pl.thrSet=Math.min(1,pl.thrSet+dt*.6);if(I.br)pl.thrSet=Math.max(.1,pl.thrSet-dt*.6);if(I.ab)pl.thrSet=1;
  pl.throttle+=(pl.thrSet-pl.throttle)*Math.min(1,dt*1.8);pl.abl+=((I.ab?1:0)-pl.abl)*Math.min(1,dt*(I.ab?5:3));
- pl.speed+=(pl.throttle*110+pl.abl*75-.00095*pl.speed*pl.speed*(1+Math.abs(c.p)*.5)-9.8*1.4*pl.fwd[1])*dt;pl.speed=clamp(pl.speed,95,430);
+ pl.speed+=((pl.throttle*110+pl.abl*75)*(1-st)-.00095*pl.speed*pl.speed*(1+Math.abs(c.p)*.5)-9.8*1.4*pl.fwd[1])*dt;pl.speed=clamp(pl.speed,95-60*st,430);
+ if(st>.02){const hh=norm([pl.fwd[0],0,pl.fwd[2]]);pl.fwd=turn(pl.fwd,norm([hh[0]*.8,-1,hh[2]*.8]),st*(.35+.5*st)*dt);roll(pl,Math.sin(time*2.3)*st*.9*dt);ortho(pl);shake=Math.max(shake,st*.5)}
  pl.pos=add(pl.pos,mul(pl.fwd,pl.speed*dt));if(pl.pos[1]<pl.speed*.6-60)pl.pos[1]-=0;
- if(pl.pos[1]>9000){pl.pos[1]=9000}
+ if(pl.pos[1]>CEIL+4000)pl.pos[1]=CEIL+4000;
  if(pl.pos[1]<floorAt(pl.pos[0],pl.pos[2])+3){killPlayer();return}
  for(let i=0;i<GN;i++){if(gDist[i]>400)continue;const o=i*3,ty=GTY[gT[i]],dx=gPos[o]-pl.pos[0],dy=gPos[o+1]-pl.pos[1],dz=gPos[o+2]-pl.pos[2];if(dx*dx+dy*dy+dz*dz<(ty.sp*1.1*ty.sc)**2){explode(pl.pos,1.5);killPlayer();return}}
  for(const I of ISL){const hd=Math.hypot(pl.pos[0]-I.c[0],pl.pos[2]-I.c[2]);if(hd<I.r*.98){const top=I.c[1]+I.hc*Math.min(1,(1-hd/I.r)/.47)+6,bot=I.c[1]-I.dep*(1-hd/I.r);if(pl.pos[1]<top&&pl.pos[1]>bot){killPlayer();return}}}
@@ -841,6 +845,7 @@ function updateEnemies(dt){let eMsl=missiles.filter(m=>!m.friendly).length;
   const minC=chase?240:380;if(clr<minC)d=norm(add(d,[0,(minC-clr)/90,0]));const dmax=chase?-.92:-.55;if(d[1]<dmax)d=norm([d[0],dmax,d[2]]);
   if(Math.hypot(e.pos[0]-ACT[0],e.pos[2]-ACT[2])>(chase?17000:11000))d=norm(add(d,mul(norm([ACT[0]-e.pos[0],0,ACT[2]-e.pos[2]]),1.5)));
   for(const I of ISL){const dx=e.pos[0]-I.c[0],dz=e.pos[2]-I.c[2],hd=Math.hypot(dx,dz);if(hd<I.r+550&&e.pos[1]>I.c[1]-I.dep-250&&e.pos[1]<I.c[1]+I.hc+250)d=norm(add(d,add(mul(norm([dx,0,dz]),2),[0,e.pos[1]>I.c[1]-I.dep*.5?1.6:-1.6,0])))}
+  if(e.pos[1]>CEIL-600)d=norm(add(d,[0,-1.5,0]));
   if(chase){steerBFM(e,d,1.0,dt);const ts=clamp(pl.speed*(dP>1500?1.25:dP<400?.95:1.05),200,400);e.speed+=((ts-e.speed)*.6-9.8*1.2*e.fwd[1])*dt;e.speed=clamp(e.speed,150,430)}
   else{steer(e,d,.75,dt);e.speed+=(225-e.speed)*dt*.5}e.pos=add(e.pos,mul(e.fwd,e.speed*dt));
   e.thr=chase?clamp(.45+(ts0(e)-e.speed)/60,.3,1):.5;e.abl=(e.abl||0)+(((chase&&e.thr>=1)?1:0)-(e.abl||0))*Math.min(1,dt*3);
@@ -878,8 +883,8 @@ function updateCam(dt){if(state==='over'){cam.look=lerpV(cam.look,pl.pos,Math.mi
  cam.fov=(58+clamp((pl.speed-250)/170,-.3,1)*10)*Math.PI/180}
 
 // ---------- render ----------
-const SUN=norm([-.55,.78,-.5]),FOG=[.72,.80,.88],FOGD=28000,PMAX=gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)[1];
-let wire=false,W=1,Hh=1,dpr=1,VP=null,rs=1,fps=60,acc=0,accN=0,good=0;
+const SUN=norm([-.55,.78,-.5]),FOG=[.72,.80,.88],FOGD0=28000,PMAX=gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)[1];
+let FOGD=FOGD0,wire=false,W=1,Hh=1,dpr=1,VP=null,rs=1,fps=60,acc=0,accN=0,good=0;
 const clipOut=(x,y,z)=>{const m=VP,cx=m[0]*x+m[4]*y+m[8]*z+m[12],cy=m[1]*x+m[5]*y+m[9]*z+m[13],cz=m[2]*x+m[6]*y+m[10]*z+m[14],w=m[3]*x+m[7]*y+m[11]*z+m[15];return(cx<-w?1:0)|(cx>w?2:0)|(cy<-w?4:0)|(cy>w?8:0)|(cz<-w?16:0)|(cz>w?32:0)};
 function culled(c){let o=63;for(const x of[c.x-c.h,c.x+c.h])for(const y of[c.y0,c.y1])for(const z of[c.z-c.h,c.z+c.h]){o&=clipOut(x,y,z);if(!o)return false}return true}
 function drawTerrain(U,I4){gl.uniformMatrix4fv(U.uM,false,I4);gl.uniform1f(U.uSpec,.05);gl.uniform1f(U.uTwo,0);gl.uniform1f(U.uAlpha,1);if(wire)gl.uniform1f(U.uWire,2);else gl.uniform1f(U.uGT,1);gl.bindVertexArray(wire?terrain.lineVao:terrain.vao);const e=cam.eye;
@@ -904,7 +909,7 @@ function putExhaust(o,thr,ab){for(const s of[-1.1,1.1]){const np=add(add(o.pos,m
    put(q,sh?1:.6+.4*t,sh?.95:.7-.2*t,sh?.9:1-.85*t,ab*(sh?1:.85)*(1-t*.8),(sh?1.6:2.6*(1-t*.6))*fl*(.6+.4*ab))}}}}
 function putNav(o,sd){const tip=s2=>add(add(o.pos,mul(o.right,s2)),add(mul(o.fwd,-4.2),mul(o.up,0)));put(tip(-6.7),1,.15,.1,1,1.4);put(tip(6.7),.1,1,.3,1,1.4);
  if((time*1.1+sd)%1<.07){put(add(o.pos,add(mul(o.fwd,-9),mul(o.up,4.2))),1,1,1,1,3.5);put(add(o.pos,mul(o.up,-1.2)),1,.2,.15,1,2.5)}}
-function render(){gl.viewport(0,0,cv.width,cv.height);const asp=cv.width/cv.height,P=persp(cam.fov,asp,3,150000),V=lookAt(cam.eye,cam.look,cam.up);VP=mmul(P,V);gatherLights();
+function render(){FOGD=FOGD0+Math.max(0,cam.eye[1]-2000)*2.6;gl.viewport(0,0,cv.width,cv.height);const asp=cv.width/cv.height,P=persp(cam.fov,asp,3,150000),V=lookAt(cam.eye,cam.look,cam.up);VP=mmul(P,V);gatherLights();
  const f=norm(sub(cam.look,cam.eye)),r=norm(cross(f,cam.up)),u=cross(r,f),th=Math.tan(cam.fov/2);
  gl.clearColor(...(wire?[0,0,0]:FOG),1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.disable(gl.CULL_FACE);gl.disable(gl.BLEND);
  gl.useProgram(skyP.p);gl.depthMask(false);gl.disable(gl.DEPTH_TEST);const su=skyP.u;
@@ -987,6 +992,7 @@ function hud(){hx.setTransform(dpr,0,0,dpr,0,0);hx.clearRect(0,0,W,Hh);if(state=
  hx.textAlign='center';hx.font=`700 ${Math.round(fs*1.5)}px Rajdhani,system-ui,sans-serif`;const blink=(time*3%1)<.6;
  if(state==='play'){if(warn&&blink){hx.fillStyle=RD;hx.fillText(warn>1?'MISSILE  MISSILE':'MISSILE ALERT',cx,cy-Hh*.24)}
   const agl=pl.pos[1]-floorAt(pl.pos[0],pl.pos[2]);if(agl<220&&pl.fwd[1]<-.05&&blink){hx.fillStyle=RD;hx.fillText('PULL UP',cx,cy+Hh*.26)}
+  if((pl.stall||0)>.12){if(blink){hx.fillStyle=RD;hx.fillText('STALL',cx,cy+Hh*.26)}}else if(pl.pos[1]>CEIL-1500){hx.fillStyle='#ffb347';hx.fillText('ALTITUDE LIMIT 100,000 FT',cx,cy+Hh*.26)}
   if(Math.abs(pl.pos[0])>HALF*.95||Math.abs(pl.pos[2])>HALF*.95){hx.fillStyle='#ffb347';hx.fillText('RETURN TO CHICAGO',cx,cy-Hh*.18)}}
  if(state==='pause'){hx.fillStyle=G;hx.fillText('PAUSED · press Esc',cx,cy)}
  const m=msgs[msgs.length-1];if(m&&m.t){hx.globalAlpha=clamp(m.life,0,1);hx.fillStyle=m.c==='r'?RD:G;hx.fillText(m.t,cx,cy+Hh*.18);hx.globalAlpha=1}
