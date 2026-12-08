@@ -338,24 +338,24 @@ onmessage=async e=>{const{id,bz,meta,X0,Z0}=e.data;try{const u8=new Uint8Array(a
  const tr=[cd.BP.start.buffer,cd.BP.cnt.buffer,cd.BP.h.buffer,cd.BP.mh.buffer,cd.BP.col.buffer,cd.BP.bb.buffer,cd.BP.xy.buffer,cd.BX.d.buffer,cd.BX.tile.buffer,cd.gStart.buffer,cd.gList.buffer,cd.bRas.buffer];
  for(const m of cd.meshes)tr.push(m.P.buffer,m.Nr.buffer,m.C.buffer,m.I.buffer);postMessage({id,cd},tr)}catch(err){postMessage({id,err:String(err)})}}`;
 let WK=null;const wJobs=new Map();let wId=0;
-try{WK=new Worker(URL.createObjectURL(new Blob([WSRC],{type:'text/javascript'})));WK.onmessage=e=>{const j=wJobs.get(e.data.id);wJobs.delete(e.data.id);if(j)e.data.err?j[1](new Error(e.data.err)):j[0](e.data.cd)};WK.onerror=()=>{WK=null}}catch(err){WK=null}
-async function cityWork(bz,meta,X0,Z0){
- if(WK)try{return await new Promise((ok,no)=>{const id=++wId;wJobs.set(id,[ok,no]);WK.postMessage({id,bz,meta,X0,Z0})})}catch(err){console.warn('tile worker',err)}
- const u8=new Uint8Array(await new Response(new Blob([bz]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()),po=meta.polys,bo=po+((4-po%4)%4);
+try{WK=new Worker(URL.createObjectURL(new Blob([WSRC],{type:'text/javascript'})));WK.onmessage=e=>{const j=wJobs.get(e.data.id);wJobs.delete(e.data.id);if(j)e.data.err?j[1](new Error(e.data.err)):j[0](e.data.cd)};WK.onerror=e=>{console.warn('tile worker unavailable, decoding on the main thread',e.message||'');WK=null;for(const j of wJobs.values())j[1](new Error('worker failed'));wJobs.clear()}}catch(err){WK=null}
+async function cityWork(bz0,meta,X0,Z0){let bz=bz0.slice();
+ if(WK)try{return await new Promise((ok,no)=>{const id=++wId;wJobs.set(id,[ok,no]);setTimeout(()=>{if(wJobs.has(id)){wJobs.delete(id);no(new Error('worker timed out'))}},20000);WK.postMessage({id,bz,meta,X0,Z0},[bz.buffer])})}catch(err){console.warn('tile worker',err.message);if(err.message==='worker timed out')WK=null}
+ bz=bz0;const u8=new Uint8Array(await new Response(new Blob([bz]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()),po=meta.polys,bo=po+((4-po%4)%4);
  return cityData(u8.subarray(0,po),meta.npoly,u8.subarray(bo,bo+meta.boxes),X0,Z0,RGT,10,1024,1024)}
 const tileDist=(i,j,e)=>Math.max(0,Math.hypot(e[0]-(i+.5)*RGT,e[2]-(j+.5)*RGT)-RGT*.7071);
 async function loadTile(i,j){const k=i+','+j,t={i,j,ready:false};REG.tiles.set(k,t);REG.busy++;
  try{const r=await fetch(`map/region/t_${i}_${j}.bin`);if(!r.ok)throw new Error('HTTP '+r.status);const u8=new Uint8Array(await r.arrayBuffer());
   if(String.fromCharCode(u8[0],u8[1],u8[2],u8[3])!=='SQT1')throw new Error('not a Sky Quest tile');
   const dv=new DataView(u8.buffer),jl=dv.getUint32(4,true),meta=JSON.parse(new TextDecoder().decode(u8.subarray(8,8+jl)));let o=8+jl;o+=(4-o%4)%4;
-  const img=u8.slice(o,o+meta.img);o+=meta.img;o+=(4-o%4)%4;const bz=u8.slice(o,o+meta.bld);
-  const [bmp,cd]=await Promise.all([createImageBitmap(new Blob([img],{type:'image/webp'})),cityWork(bz,meta,i*RGT,j*RGT)]);
+  const img=u8.slice(o,o+meta.img);o+=meta.img;o+=(4-o%4)%4;const bzAll=u8.slice(o,o+meta.bld);
+  const [bmp,cd]=await Promise.all([createImageBitmap(new Blob([img],{type:'image/webp'})),cityWork(bzAll,meta,i*RGT,j*RGT)]);
   if(REG.tiles.get(k)!==t){bmp.close&&bmp.close();return}
   t.cd=cd;t.gl=cityGL(cd,true);cd.meshes=null;cd.bRas=null;t.gtex=texRGB(bmp);bmp.close&&bmp.close();t.r4=new Float32Array([i*RGT,j*RGT,RGT,0]);
-  t.c={x:(i+.5)*RGT,z:(j+.5)*RGT,h:RGT/2,y0:0,y1:6};t.ready=true;t.aa=placeAA(i*RGT,j*RGT,RGT);REG.aaKey=''}
- catch(err){console.warn('region tile',k,err);REG.avail.delete(k);REG.tiles.delete(k)}
+  t.c={x:(i+.5)*RGT,z:(j+.5)*RGT,h:RGT/2,y0:0,y1:6};t.ready=true;REG.fails=0;t.aa=placeAA(i*RGT,j*RGT,RGT);REG.aaKey=''}
+ catch(err){console.warn('region tile',k,err);REG.tiles.delete(k);REG.fails=(REG.fails||0)+1;if(REG.fails>=6){REG.avail.clear();say('MAP TILES FAILED TO LOAD: '+String(err.message||err).slice(0,40),'r')}}
  finally{REG.busy--}}
-function updateRegion(){if(!REG.avail.size||time<REG.next)return;REG.next=time+.3;const e=cam.eye,ci=Math.floor(e[0]/RGT),cj=Math.floor(e[2]/RGT),rr=Math.ceil(LOADR/RGT)+1,want=[];
+function updateRegion(){const now=performance.now();if(!REG.avail.size||now<REG.next)return;REG.next=now+300;const e=cam.eye,ci=Math.floor(e[0]/RGT),cj=Math.floor(e[2]/RGT),rr=Math.ceil(LOADR/RGT)+1,want=[];
  for(let j=cj-rr;j<=cj+rr;j++)for(let i=ci-rr;i<=ci+rr;i++){const k=i+','+j;if(!REG.avail.has(k)||REG.tiles.has(k))continue;const d=tileDist(i,j,e);if(d<LOADR)want.push([d,i,j])}
  want.sort((a,b)=>a[0]-b[0]);for(const[d,i,j]of want){if(REG.busy>=3)break;loadTile(i,j)}
  let key='';for(const[k,t]of REG.tiles){const d=tileDist(t.i,t.j,e);if(t.ready&&d>DROPR){cityFree(t.gl);gl.deleteTexture(t.gtex);REG.tiles.delete(k);continue}if(t.ready&&d<AAR)key+=k+';'}
