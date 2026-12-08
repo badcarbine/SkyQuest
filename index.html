@@ -116,7 +116,7 @@ vec3 bwin(vec3 c,vec3 n,vec3 w){vec2 tg=normalize(vec2(-n.z,n.x)+1e-5);float a=w
  float wall=step(abs(n.y),.3)*step(6.5,w.y)*step(.5,uBld),m=step(.3,fy)*step(fy,.86)*step(.14,fx)*step(fx,.86)*(1.-smoothstep(.2,.5,fa))*wall;
  c=mix(c,vec3(.17,.22,.29),wall*.3*smoothstep(.2,.5,fa));return mix(c,vec3(.15,.2,.27)+c*.18,m*.8);}
 uniform float uWire;uniform vec3 uSun,uCam,uFog;uniform float uSpec,uAlpha,uFogD,uTwo,uTime;out vec4 o;
-void main(){vec3 C_=uGT>.5?gcol(vW.xz):bwin(vC,vN,vW);if(uSpec>1.5&&landH(vW.xz)>.4)discard;if(uWire>.5){float dd=length(uCam-vW),a=1.;if(uWire<1.5){float e=min(min(vB.x,vB.y),vB.z),fw=max(fwidth(e),1e-4);a=1.-smoothstep(0.,fw*1.3,e);if(a<.08)discard;}float fd=exp(-dd/(uFogD*1.6));o=vec4(vec3(.45,1.,.7)*(.25+.75*fd)*a+vec3(0.,.02,.01),1.);return;}vec3 n=normalize(vN);if(uTwo>.5&&!gl_FrontFacing)n=-n;if(uSpec>2.5){vec3 gv=normalize(uCam-vW);float gd=length(uCam-vW),df=max(dot(n,uSun),0.);vec3 gr=reflect(-gv,n);float sp=pow(max(dot(gr,uSun),0.),60.),fr=pow(1.-max(dot(n,gv),0.),3.),pul=.75+.25*sin(uTime*1.6+dot(vW.xz,vec2(.002,.003)));vec3 gc=C_*(.25+.55*df)+C_*1.1*pul+vec3(.85,1.,.9)*sp*1.8+vec3(.5,1.,.75)*fr*.55;float fg=clamp((1.-exp(-pow(gd/uFogD,1.5)))*.6,0.,1.);o=vec4(mix(gc,uFog,fg),1.);return;}
+void main(){vec3 C_=uGT>.5?gcol(vW.xz):bwin(vC,vN,vW);if(uSpec>1.5&&uSpec<2.5&&landH(vW.xz)>-4.)discard;if(uWire>.5){float dd=length(uCam-vW),a=1.;if(uWire<1.5){float e=min(min(vB.x,vB.y),vB.z),fw=max(fwidth(e),1e-4);a=1.-smoothstep(0.,fw*1.3,e);if(a<.08)discard;}float fd=exp(-dd/(uFogD*1.6));o=vec4(vec3(.45,1.,.7)*(.25+.75*fd)*a+vec3(0.,.02,.01),1.);return;}vec3 n=normalize(vN);if(uTwo>.5&&!gl_FrontFacing)n=-n;if(uSpec>2.5){vec3 gv=normalize(uCam-vW);float gd=length(uCam-vW),df=max(dot(n,uSun),0.);vec3 gr=reflect(-gv,n);float sp=pow(max(dot(gr,uSun),0.),60.),fr=pow(1.-max(dot(n,gv),0.),3.),pul=.75+.25*sin(uTime*1.6+dot(vW.xz,vec2(.002,.003)));vec3 gc=C_*(.25+.55*df)+C_*1.1*pul+vec3(.85,1.,.9)*sp*1.8+vec3(.5,1.,.75)*fr*.55;float fg=clamp((1.-exp(-pow(gd/uFogD,1.5)))*.6,0.,1.);o=vec4(mix(gc,uFog,fg),1.);return;}
 vec3 v=normalize(uCam-vW);float d=max(dot(n,uSun),0.);
 vec3 amb=mix(vec3(.30,.29,.27),vec3(.42,.50,.64),n.y*.5+.5);
 vec3 col=C_*(amb+vec3(.95,.9,.8)*d);
@@ -133,7 +133,7 @@ MESHFS);
 const BOXVS=`layout(location=0)in vec3 aP;layout(location=1)in vec3 aN;layout(location=3)in vec4 iA;layout(location=4)in vec4 iB;
 uniform mat4 uVP;uniform vec3 uPal[24];out vec3 vN,vC,vW,vB;
 void main(){int ix_=gl_VertexID%3;vB=vec3(ix_==0?1.:0.,ix_==1?1.:0.,ix_==2?1.:0.);float c=cos(iB.x),s=sin(iB.x);vec2 u=vec2(c,s),v=vec2(-s,c);
-vec2 q=iA.xy+u*(aP.x*iA.z)+v*(aP.z*iA.w);vec3 w=vec3(q.x,iB.z+aP.y*iB.y,q.y);vec2 nn=u*aN.x+v*aN.z;vN=vec3(nn.x,aN.y,nn.y);
+vec2 q=iA.xy+u*(aP.x*iA.z)+v*(aP.z*iA.w);vec3 w=vec3(q.x,iB.z+aP.y*(iB.y+float((gl_InstanceID*7)%11)*.08),q.y);vec2 nn=u*aN.x+v*aN.z;vN=vec3(nn.x,aN.y,nn.y);
 vec3 col=uPal[int(iB.w+.5)];vC=aN.y>.5?col*.55+.15:col;vW=w;gl_Position=uVP*vec4(w,1.);}`;
 const cityBoxB=prog(BOXVS,MESHFS);
 const ptP=prog(`layout(location=0)in vec3 aP;layout(location=1)in vec4 aC;layout(location=2)in float aS;
@@ -258,7 +258,7 @@ const cityT=[],boxT=[];
 {const tiles=Array.from({length:NT*NT},()=>[]);for(let i=0;i<BP.n;i++){const s0=BP.start[i],tx=Math.floor((BP.xy[s0*2]+HALF)/TB),tz=Math.floor((BP.xy[s0*2+1]+HALF)/TB);if(tx>=0&&tz>=0&&tx<NT&&tz<NT)tiles[tz*NT+tx].push(i)}
  const PX=new Float64Array(4096),PZ=new Float64Array(4096);
  for(let t=0;t<NT*NT;t++){const L=tiles[t];if(!L.length)continue;const P=[],Nr=[],C=[],I=[];let top=0;
-  for(const i of L){const n=Math.min(BP.cnt[i],4096),s0=BP.start[i],y0=BASE+BP.mh[i],y1=BASE+BP.h[i],r=BP.col[i*3],g=BP.col[i*3+1],b=BP.col[i*3+2];top=Math.max(top,y1);
+  for(const i of L){const n=Math.min(BP.cnt[i],4096),s0=BP.start[i],y0=BASE+BP.mh[i],y1=BASE+BP.h[i]+(i*7%11)*.08,r=BP.col[i*3],g=BP.col[i*3+1],b=BP.col[i*3+2];top=Math.max(top,y1);
    for(let k=0;k<n;k++){PX[k]=BP.xy[(s0+k)*2];PZ[k]=BP.xy[(s0+k)*2+1]}
    for(let k=0;k<n;k++){const k2=(k+1)%n,ex=PX[k2]-PX[k],ez=PZ[k2]-PZ[k],l=Math.hypot(ex,ez)||1,nx=Math.round(ez/l*127),nz=Math.round(-ex/l*127),v=P.length/3;
     P.push(PX[k],y0,PZ[k],PX[k2],y0,PZ[k2],PX[k2],y1,PZ[k2],PX[k],y1,PZ[k]);for(let q=0;q<4;q++){Nr.push(nx,0,nz,0);C.push(r,g,b,255)}I.push(v,v+1,v+2,v,v+2,v+3)}
@@ -415,7 +415,7 @@ vec3 traceRefl(vec3 p,vec3 r){float t=3.,lt=0.;for(int i=0;i<56;i++){vec3 q=p+r*
 vec3 plights(vec3 w,vec3 n,vec3 v,float spec){vec3 a=vec3(0.);for(int k=0;k<8;k++){vec4 L=uLP[k];if(L.w<=0.)continue;vec3 d=L.xyz-w;float dl=length(d);
  float f=clamp(1.-dl/L.w,0.,1.);f*=f;vec3 l=d/max(dl,.001);a+=uLC[k].rgb*f*(max(dot(n,l),0.)+spec*pow(max(dot(reflect(-v,n),l),0.),24.));}return a;}
 in vec3 vN,vC,vW,vB;uniform float uWire;uniform float uSpec,uAlpha,uTwo;out vec4 o;
-void main(){vec3 C_=uGT>.5?gcol(vW.xz):bwin(vC,vN,vW);if(uSpec>1.5&&landH(vW.xz)>.4)discard;if(uWire>.5){float dd=length(uCam-vW),a=1.;if(uWire<1.5){float e=min(min(vB.x,vB.y),vB.z),fw=max(fwidth(e),1e-4);a=1.-smoothstep(0.,fw*1.3,e);if(a<.08)discard;}float fd=exp(-dd/(uFogD*1.6));o=vec4(vec3(.45,1.,.7)*(.25+.75*fd)*a+vec3(0.,.02,.01),1.);return;}vec3 n=normalize(vN);if(uTwo>.5&&!gl_FrontFacing)n=-n;if(uSpec>2.5){vec3 gv=normalize(uCam-vW);float gd=length(uCam-vW),df=max(dot(n,uSun),0.);vec3 gr=reflect(-gv,n);float sp=pow(max(dot(gr,uSun),0.),60.),fr=pow(1.-max(dot(n,gv),0.),3.),pul=.75+.25*sin(uTime*1.6+dot(vW.xz,vec2(.002,.003)));vec3 gc=C_*(.25+.55*df)+C_*1.1*pul+vec3(.85,1.,.9)*sp*1.8+vec3(.5,1.,.75)*fr*.55;float fg=clamp((1.-exp(-pow(gd/uFogD,1.5)))*.6,0.,1.);o=vec4(mix(gc,uFog,fg),1.);return;}vec3 v=normalize(uCam-vW);float dist=length(uCam-vW);vec3 col;
+void main(){vec3 C_=uGT>.5?gcol(vW.xz):bwin(vC,vN,vW);if(uSpec>1.5&&uSpec<2.5&&landH(vW.xz)>-4.)discard;if(uWire>.5){float dd=length(uCam-vW),a=1.;if(uWire<1.5){float e=min(min(vB.x,vB.y),vB.z),fw=max(fwidth(e),1e-4);a=1.-smoothstep(0.,fw*1.3,e);if(a<.08)discard;}float fd=exp(-dd/(uFogD*1.6));o=vec4(vec3(.45,1.,.7)*(.25+.75*fd)*a+vec3(0.,.02,.01),1.);return;}vec3 n=normalize(vN);if(uTwo>.5&&!gl_FrontFacing)n=-n;if(uSpec>2.5){vec3 gv=normalize(uCam-vW);float gd=length(uCam-vW),df=max(dot(n,uSun),0.);vec3 gr=reflect(-gv,n);float sp=pow(max(dot(gr,uSun),0.),60.),fr=pow(1.-max(dot(n,gv),0.),3.),pul=.75+.25*sin(uTime*1.6+dot(vW.xz,vec2(.002,.003)));vec3 gc=C_*(.25+.55*df)+C_*1.1*pul+vec3(.85,1.,.9)*sp*1.8+vec3(.5,1.,.75)*fr*.55;float fg=clamp((1.-exp(-pow(gd/uFogD,1.5)))*.6,0.,1.);o=vec4(mix(gc,uFog,fg),1.);return;}vec3 v=normalize(uCam-vW);float dist=length(uCam-vW);vec3 col;
 if(uSpec>1.5){float fade=1./(1.+dist/1800.);vec2 p=vW.xz;float t=uTime;vec2 g=vec2(0.);
  g+=vec2(.8,.6)*cos(dot(p,vec2(.8,.6))*.05+t*1.1);g+=vec2(-.5,.86)*cos(dot(p,vec2(-.5,.86))*.083+t*1.6)*.6;
  g+=vec2(.2,-.98)*cos(dot(p,vec2(.2,-.98))*.17+t*2.3)*.35;g+=vec2(-.9,-.43)*cos(dot(p,vec2(-.9,-.43))*.31+t*3.1)*.2;
