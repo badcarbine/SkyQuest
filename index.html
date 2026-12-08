@@ -897,9 +897,9 @@ function updateCam(dt){if(state==='over'){cam.look=lerpV(cam.look,pl.pos,Math.mi
  cam.fov=(58+clamp((pl.speed-250)/170,-.3,1)*10)*Math.PI/180}
 
 // ---------- render ----------
-// Day/night: 1 game hour = 1 real second, so a full day lasts 24 s. Shared wall clock so every player sees the same sky.
+// Day/night: 1 game hour = 1 real minute, so a full day lasts 24 min. Shared wall clock so every player sees the same sky.
 const SUN=norm([-.55,.78,-.5]),SUND=[0,1,0],SUNC=[.95,.9,.8],FOG=[.72,.80,.88],DN_LAT=41.9*Math.PI/180,DN_DEC=15*Math.PI/180;let TOD=12,TOD_OFF=0,DAY=1,NIGHT=0,AMBK=1,DAYB=1;
-function updateDayNight(){TOD=((Date.now()/1000+TOD_OFF)%24+24)%24;const H=(TOD-12)*Math.PI/12,sl=Math.sin(DN_LAT),cl=Math.cos(DN_LAT),sd=Math.sin(DN_DEC),cd=Math.cos(DN_DEC);
+function updateDayNight(){TOD=((Date.now()/60000+TOD_OFF)%24+24)%24;const H=(TOD-12)*Math.PI/12,sl=Math.sin(DN_LAT),cl=Math.cos(DN_LAT),sd=Math.sin(DN_DEC),cd=Math.cos(DN_DEC);
  const u=sl*sd+cl*cd*Math.cos(H),e=-cd*Math.sin(H),n=cl*sd-sl*cd*Math.cos(H),ss=(a,b,x)=>{const t=Math.min(1,Math.max(0,(x-a)/(b-a)));return t*t*(3-2*t)};
  const sd3=norm([-e,u,n]);SUND[0]=sd3[0];SUND[1]=sd3[1];SUND[2]=sd3[2];
  const L=u>=0?sd3:norm([-sd3[0],Math.max(-sd3[1],.3),-sd3[2]]);SUN[0]=L[0];SUN[1]=Math.max(L[1],.02);SUN[2]=L[2];
