@@ -63,7 +63,7 @@ button{font:700 18px Rajdhani,system-ui,sans-serif;min-height:44px}
 <b>Buttons</b><span>Missile, gun, afterburner, switch target</span>
 </div>
 <div class="btns"><button id="go" class="hx">Take off</button><button id="free" class="hx"><span>Free flight</span></button><button id="net" class="hx" aria-pressed="false"><span>Online</span></button></div>
-<p class="small">Built from real OpenStreetMap buildings, streets and parks. Airliners fly in and out of O'Hare and Midway. Map data &copy; <a href="https://www.openstreetmap.org/copyright" style="color:#8cffbe">OpenStreetMap contributors</a>, ODbL.</p><p class="small">Multiplayer: other pilots show up in blue with callsigns. You can lock on to them and shoot them down. Air traffic runs on world time, so every player sees the same airliners.</p><p class="small desk">Keys: Enter for a mission, F for free flight, O for online/offline.</p><p class="small">Gamepad works too (on this screen A = mission, X = free flight): left stick flies, A missile, X gun, Y target, RT/LT throttle, bumpers yaw.</p>
+<p class="small">Built from real OpenStreetMap buildings, streets and parks. Airliners fly between O'Hare, Midway and the regional airports, and pass through to cities beyond the map. Map data &copy; <a href="https://www.openstreetmap.org/copyright" style="color:#8cffbe">OpenStreetMap contributors</a>, ODbL.</p><p class="small">Multiplayer: other pilots show up in blue with callsigns. You can lock on to them and shoot them down. Air traffic runs on world time, so every player sees the same airliners.</p><p class="small desk">Keys: Enter for a mission, F for free flight, O for online/offline.</p><p class="small">Gamepad works too (on this screen A = mission, X = free flight): left stick flies, A missile, X gun, Y target, RT/LT throttle, bumpers yaw.</p>
 </div></div></div>
 <div id="err" hidden></div>
 <script>
@@ -177,7 +177,15 @@ for(let k=0;k<N*N;k++)H[k]=(MAP.mask[k>>3]>>(k&7))&1?3:-9;
 {const T=H.slice();for(let j=1;j<N-1;j++)for(let i=1;i<N-1;i++){const k=j*N+i;if(T[k]>0&&T[k-1]>0&&T[k+1]>0&&T[k-N]>0&&T[k+N]>0)continue;let s2=0;for(let dj=-1;dj<=1;dj++)for(let di=-1;di<=1;di++)s2+=T[(j+dj)*N+i+di];H[k]=Math.min(3,s2/9+1.5)}}
 // airports: the game's two-runway layout, rotated and scaled onto real runways (O'Hare 10L/10C, Midway 4R/4L)
 const AY=642,TAN3=Math.tan(3/57.3);
-const APTS=MM.airports.map((a,i)=>Object.assign({},a,{idx:i}));
+const APTS=MM.airports.map((a,i)=>Object.assign({},a,{idx:i,w:i?5:10}));
+// regional airports beyond the core map: name, code, lat, lon, true heading of the main runway, runway length (m), traffic weight, side of the second runway
+{const MXd=111320*Math.cos(MM.lat0?MM.lat0/57.2958:41.89/57.2958),MZd=111050;
+ for(const[name,code,lat,lon,hdg,len,w,sd]of[['MILWAUKEE','MKE',42.9472,-87.8966,7,2950,3,1],['KENOSHA','ENW',42.5957,-87.9278,68,1700,.7,1],['ROCKFORD','RFD',42.1954,-89.0972,7,3050,1.5,1],
+   ['MADISON','MSN',43.1399,-89.3375,0,2750,2,1],['GARY','GYY',41.6163,-87.4128,115,2700,1,1],['SOUTH BEND','SBN',41.7087,-86.3173,87,2440,1.5,1],
+   ['INDIANAPOLIS','IND',39.7173,-86.2944,47,3400,3,1],['KALAMAZOO','AZO',42.2349,-85.5521,170,1980,1,1],['GRAND RAPIDS','GRR',42.8808,-85.5228,82,3050,2,1]]){
+  const h=hdg/57.2958;let d=[-Math.sin(h),Math.cos(h)];if(d[0]>.2||(Math.abs(d[0])<=.2&&d[1]>0))d=[-d[0],-d[1]];
+  APTS.push({name,code,c:[(-87.75-lon)*MXd,(lat-41.89)*MZd],d,p:[d[1]*sd,-d[0]*sd],sx:len/3000,sz:1,ay:3,idx:APTS.length,w})}}
+const APZ=APTS.map(A=>({c:A.c,d:A.d,p:A.p,sx:A.sx,sz:A.sz}));
 function toLocal(A,x,z){const dx=x-A.c[0],dz=z-A.c[1];return[2500+(dx*A.d[0]+dz*A.d[1])/A.sx,(dx*A.p[0]+dz*A.p[1])/A.sz]}
 const inApt=(x,z,m=0)=>APTS.some(A=>{const[lx,lz]=toLocal(A,x,z);return lx>600-m&&lx<4950+m&&lz>-430-m&&lz<560+m});
 function groundAt(x,z){const fx=(x+HALF)/S,fz=(z+HALF)/S;if(fx<0||fz<0||fx>=N-1||fz>=N-1)return -9+12*regionLand(x,z);
@@ -224,19 +232,21 @@ const outerLand=(()=>{const F=200000,y=2.9,P=[],Nn=[],C=[],c=[.50,.49,.46];
 // ---------- buildings: real outlines for big/tall/downtown buildings, oriented boxes for the rest. The same builder makes the
 // OpenStreetMap core and every streamed region tile (in a worker for those, so flying into new country does not stall the game) ----------
 const PAL=MM.pal,TB=MM.tile,NT=MM.nt,BASE=2.5;
-function cityData(pu,npoly,bu,X0,Z0,SIZE,NT,TB,BR){const BASE=2.5;
+function cityData(pu,npoly,bu,X0,Z0,SIZE,NT,TB,BR,ZN){const BASE=2.5;
+ // ZN: airport zones (runway frames) where map buildings are dropped so the game's own airport layout has room
+ const inZ=(x,z)=>{if(!ZN)return false;for(const A of ZN){const dx=x-A.c[0],dz=z-A.c[1],lx=2500+(dx*A.d[0]+dz*A.d[1])/A.sx,lz=(dx*A.p[0]+dz*A.p[1])/A.sz;if(lx>500&&lx<5050&&lz>-480&&lz<620)return true}return false};
  // outline records: rgb, height dm, min height dm, varint n, zigzag deltas at 0.2 m (absolute world coordinates)
  let o=0;const vi=()=>{let r=0,m=1,b;do{b=pu[o++];r+=(b&127)*m;m*=128}while(b&128);return r},zz=v=>v%2?-(v+1)/2:v/2;
  const n=npoly,start=new Int32Array(n),cnt=new Int32Array(n),h=new Float32Array(n),mh=new Float32Array(n),col=new Uint8Array(n*3),bb=new Float32Array(n*4),xyA=[];
  for(let i=0;i<n;i++){col[i*3]=pu[o];col[i*3+1]=pu[o+1];col[i*3+2]=pu[o+2];h[i]=(pu[o+3]|pu[o+4]<<8)/10;mh[i]=(pu[o+5]|pu[o+6]<<8)/10;o+=7;const k=vi();start[i]=xyA.length/2;cnt[i]=k;
   let px=0,pz=0,x0=1e9,z0=1e9,x1=-1e9,z1=-1e9;for(let j=0;j<k;j++){px+=zz(vi());pz+=zz(vi());const x=px/5,z=pz/5;xyA.push(x,z);if(x<x0)x0=x;if(x>x1)x1=x;if(z<z0)z0=z;if(z>z1)z1=z}
-  bb[i*4]=x0;bb[i*4+1]=z0;bb[i*4+2]=x1;bb[i*4+3]=z1}
+  bb[i*4]=x0;bb[i*4+1]=z0;bb[i*4+2]=x1;bb[i*4+3]=z1;if(ZN&&inZ((x0+x1)/2,(z0+z1)/2)){cnt[i]=0;bb[i*4+2]=x0-1}}
  const BP={n,start,cnt,h,mh,col,bb,xy:new Float32Array(xyA)};
  // box records per TB tile: centre (1/64 m from the tile corner), half sizes, angle, height, colour
  const dv=new DataView(bu.buffer,bu.byteOffset,bu.byteLength);let nb=0;for(let t=0;t<NT*NT;t++)nb+=dv.getUint32(t*4,true);
  const d=new Float32Array(nb*8),tile=new Int32Array(NT*NT+1);{let q0=NT*NT*4,i=0;
   for(let t=0;t<NT*NT;t++){const c=dv.getUint32(t*4,true);tile[t]=i;const ox=X0+(t%NT)*TB,oz=Z0+Math.floor(t/NT)*TB;
-   for(let k=0;k<c;k++,i++,q0+=9){const q=i*8;d[q]=ox+dv.getUint16(q0,true)/64;d[q+1]=oz+dv.getUint16(q0+2,true)/64;d[q+2]=bu[q0+4]/8;d[q+3]=bu[q0+5]/8;d[q+4]=bu[q0+6]/256*Math.PI;d[q+5]=bu[q0+7]/2;d[q+6]=BASE;d[q+7]=bu[q0+8]}}
+   for(let k=0;k<c;k++,i++,q0+=9){const q=i*8;d[q]=ox+dv.getUint16(q0,true)/64;d[q+1]=oz+dv.getUint16(q0+2,true)/64;d[q+2]=bu[q0+4]/8;d[q+3]=bu[q0+5]/8;d[q+4]=bu[q0+6]/256*Math.PI;d[q+5]=bu[q0+7]/2;d[q+6]=BASE;d[q+7]=bu[q0+8];if(ZN&&inZ(d[q],d[q+1])){d[q+2]=d[q+3]=d[q+5]=0}}}
   tile[NT*NT]=i}
  const BX={n:nb,d,tile};
  // collision: 64 m grid of building ids (outline i >= 0, box b as -b-1)
@@ -268,7 +278,7 @@ function cityData(pu,npoly,bu,X0,Z0,SIZE,NT,TB,BR){const BASE=2.5;
   for(let i=1;i+1<V.length;i++)out.push(V[0],V[i],V[i+1]);return out};
  // outline meshes per TB tile (walls + roofs), box instances per TB tile
  const meshes=[],boxTiles=[];
- {const tl=Array.from({length:NT*NT},()=>[]);for(let i=0;i<BP.n;i++){const s0=start[i],tx=Math.floor((BP.xy[s0*2]-X0)/TB),tz=Math.floor((BP.xy[s0*2+1]-Z0)/TB);if(tx>=0&&tz>=0&&tx<NT&&tz<NT)tl[tz*NT+tx].push(i)}
+ {const tl=Array.from({length:NT*NT},()=>[]);for(let i=0;i<BP.n;i++){if(cnt[i]<3)continue;const s0=start[i],tx=Math.floor((BP.xy[s0*2]-X0)/TB),tz=Math.floor((BP.xy[s0*2+1]-Z0)/TB);if(tx>=0&&tz>=0&&tx<NT&&tz<NT)tl[tz*NT+tx].push(i)}
   const PX=new Float64Array(4096),PZ=new Float64Array(4096);
   for(let t=0;t<NT*NT;t++){const L=tl[t];if(!L.length)continue;let nv=0,ni=0;
    for(const i of L){const n2=Math.min(cnt[i],4096);nv+=n2*4+n2*(mh[i]>.5?2:1);ni+=n2*6+(n2-2)*3*(mh[i]>.5?2:1)}
@@ -334,15 +344,15 @@ function regionLand(x,z){if(!RM)return x>HALF||(z>HALF&&x>MM.shoreN)||(z<-HALF&&
  return((a[k]*(1-u)+a[k+1]*u)*(1-v)+(a[k+n]*(1-u)+a[k+n+1]*u)*v)/255}
 const WSRC=`${cityData.toString()}
 onmessage=async e=>{const{id,bz,meta,X0,Z0}=e.data;try{const u8=new Uint8Array(await new Response(new Blob([bz]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
- const po=meta.polys,bo=po+((4-po%4)%4),cd=cityData(u8.subarray(0,po),meta.npoly,u8.subarray(bo,bo+meta.boxes),X0,Z0,${RGT},10,1024,1024);
+ const po=meta.polys,bo=po+((4-po%4)%4),cd=cityData(u8.subarray(0,po),meta.npoly,u8.subarray(bo,bo+meta.boxes),X0,Z0,${RGT},10,1024,1024,e.data.ZN);
  const tr=[cd.BP.start.buffer,cd.BP.cnt.buffer,cd.BP.h.buffer,cd.BP.mh.buffer,cd.BP.col.buffer,cd.BP.bb.buffer,cd.BP.xy.buffer,cd.BX.d.buffer,cd.BX.tile.buffer,cd.gStart.buffer,cd.gList.buffer,cd.bRas.buffer];
  for(const m of cd.meshes)tr.push(m.P.buffer,m.Nr.buffer,m.C.buffer,m.I.buffer);postMessage({id,cd},tr)}catch(err){postMessage({id,err:String(err)})}}`;
 let WK=null;const wJobs=new Map();let wId=0;
 try{WK=new Worker(URL.createObjectURL(new Blob([WSRC],{type:'text/javascript'})));WK.onmessage=e=>{const j=wJobs.get(e.data.id);wJobs.delete(e.data.id);if(j)e.data.err?j[1](new Error(e.data.err)):j[0](e.data.cd)};WK.onerror=e=>{console.warn('tile worker unavailable, decoding on the main thread',e.message||'');WK=null;for(const j of wJobs.values())j[1](new Error('worker failed'));wJobs.clear()}}catch(err){WK=null}
 async function cityWork(bz0,meta,X0,Z0){let bz=bz0.slice();
- if(WK)try{return await new Promise((ok,no)=>{const id=++wId;wJobs.set(id,[ok,no]);setTimeout(()=>{if(wJobs.has(id)){wJobs.delete(id);no(new Error('worker timed out'))}},20000);WK.postMessage({id,bz,meta,X0,Z0},[bz.buffer])})}catch(err){console.warn('tile worker',err.message);if(err.message==='worker timed out')WK=null}
+ if(WK)try{return await new Promise((ok,no)=>{const id=++wId;wJobs.set(id,[ok,no]);setTimeout(()=>{if(wJobs.has(id)){wJobs.delete(id);no(new Error('worker timed out'))}},20000);WK.postMessage({id,bz,meta,X0,Z0,ZN:APZ},[bz.buffer])})}catch(err){console.warn('tile worker',err.message);if(err.message==='worker timed out')WK=null}
  bz=bz0;const u8=new Uint8Array(await new Response(new Blob([bz]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()),po=meta.polys,bo=po+((4-po%4)%4);
- return cityData(u8.subarray(0,po),meta.npoly,u8.subarray(bo,bo+meta.boxes),X0,Z0,RGT,10,1024,1024)}
+ return cityData(u8.subarray(0,po),meta.npoly,u8.subarray(bo,bo+meta.boxes),X0,Z0,RGT,10,1024,1024,APZ)}
 const tileDist=(i,j,e)=>Math.max(0,Math.hypot(e[0]-(i+.5)*RGT,e[2]-(j+.5)*RGT)-RGT*.7071);
 async function loadTile(i,j){const k=i+','+j,t={i,j,ready:false};REG.tiles.set(k,t);REG.busy++;
  try{const r=await fetch(`map/region/t_${i}_${j}.bin`);if(!r.ok)throw new Error('HTTP '+r.status);const u8=new Uint8Array(await r.arrayBuffer());
@@ -581,7 +591,7 @@ function gatherLights(){occ.fill(0);LP.fill(0);LC.fill(0);let k=0;
  const c=[];const sc=(a,m)=>a.map(x=>x*m),e0x=cam.eye[0],e0z=cam.eye[2];
  if(pl.alive)c.push([add(pl.pos,add(mul(pl.fwd,-11),mul(pl.up,.6))),40+70*pl.abl,sc([1,.55,.25],.4*pl.throttle+2.4*pl.abl)]);
  for(const e of enemies){if(e.alive&&e.dying>0)c.push([e.pos,130,sc([1,.5,.2],1.6)]);else if(e.alive&&e.abl>.3)c.push([add(e.pos,mul(e.fwd,-12)),80,sc([1,.55,.25],1.8*e.abl)])}
- for(const a of airliners)if(a.ll>.5&&Math.abs(a.pos[0]-e0x)+Math.abs(a.pos[2]-e0z)<6000){const f=a.mf;c.push([add(a.pos,add(mul(f,35),[0,-6,0])),280,sc([1,.97,.9],2.4)])}
+ for(const a of flights)if(a.ll>.5&&a.mf&&Math.abs(a.pos[0]-e0x)+Math.abs(a.pos[2]-e0z)<6000){const f=a.mf;c.push([add(a.pos,add(mul(f,35),[0,-6,0])),280,sc([1,.97,.9],2.4)])}
  for(const Ap of APTS)if(Math.abs(Ap.center[0]-e0x)+Math.abs(Ap.center[2]-e0z)<9000)for(const l of Ap.lights)if(l.k==='fl')c.push([l.p,230,sc([1,.72,.4],1.3)]);
  for(const I of ISL)c.push([[I.c[0],I.c[1]-I.dep*.3,I.c[2]],I.r*3,sc([.15,1,.5],1.6)]);
  for(const m of missiles)c.push([m.pos,90,sc([1,.75,.45],1.4)]);
@@ -627,21 +637,9 @@ for(A of APTS){A.lights=[];A.center=MP(2500,AY,0);
   for(let x=2056;x<3350;x+=12){L(x,AY+8,430.3,[1,.85,.55],1.4);L(x,AY+11,430.3,[1,.85,.55],1.4)}
   L(1796,AY+66,446,[.2,1,.4],4,'bcn',0);L(1796,AY+66.3,446,[1,1,1],4,'bcn',1);
   for(let x=3510;x<3820;x+=25)L(x,AY+24,249,[1,.8,.5],2.2)}
- // traffic loop for this airport (built in main-airport coordinates, then mapped)
- A.TL=[];A.TT=0;const n=[],alt=A.idx*220,P=(x,y,z,v,dw=0)=>n.push({p:MP(x,y>1400?y+alt:y,z),v,dw});
- P(3700,GA+.3,0,72);P(1500,GA,0,14);P(1150,GA,15,10);P(1100,GA,60,9);P(1100,GA,TWZ,9);P(1200,GA,TWZ,10);P(2400,GA,TWZ,11);P(2500,GA,230,6);P(2500,GA,300,3,20);
- P(2560,GA,330,5);P(2700,GA,300,6);P(2850,GA,TWZ,9);P(4100,GA,TWZ,12);P(4100,GA,-250,8);P(4070,GA,-340,5);P(4000,GA,RZD,3,10);P(2300,GA,RZD,82);
- const c=[[2300,GA,RZD,82],[1500,GA+60,RZD,88],[300,AY+300,RZD,95],[-4000,1500,RZD,130],[-9000,2600,1500,170],[-11000,3200,7000,190],[-6000,3500,11500,200],
-  [3000,3300,12000,200],[11000,2700,10500,190],[15500,1900,6000,160],[15500,1450,1800,120],[13500,glide(13500),0,88],[9000,glide(9000),0,80]];
- for(let i=0;i<c.length-1;i++){const p0=c[Math.max(i-1,0)],p1=c[i],p2=c[i+1],p3=c[Math.min(i+2,c.length-1)],st=Math.max(1,Math.ceil(len(sub(p2,p1))/250));
-  for(let q=i?0:1;q<st;q++){const t=q/st,t2=t*t,t3=t2*t,f=k=>.5*(2*p1[k]+(-p0[k]+p2[k])*t+(2*p0[k]-5*p1[k]+4*p2[k]-p3[k])*t2+(-p0[k]+3*p1[k]-3*p2[k]+p3[k])*t3);P(f(0),f(1),f(2),p1[3]+(p2[3]-p1[3])*t)}}
- P(9000,glide(9000),0,80);P(6000,glide(6000),0,76);
- for(let i=0;i<n.length;i++){const a=n[i],b=n[(i+1)%n.length];if(a.dw){A.TL.push({t0:A.TT,dur:a.dw,a:a.p,b:a.p,d:0});A.TT+=a.dw}
-  const d=len(sub(b.p,a.p));if(d<.01)continue;const v1=Math.max(a.v,2),v2=Math.max(b.v,2),dur=2*d/(v1+v2);A.TL.push({t0:A.TT,dur,a:a.p,b:b.p,v1,v2,d});A.TT+=dur}}
+}
 A=APTS[0];
 const apMesh=apB.vao(),mkMesh=mkB.vao(),bdMesh=bdB.vao();
-function pathPos(Ap,t){const TL=Ap.TL,TT=Ap.TT;t=((t%TT)+TT)%TT;let lo=0,hi=TL.length-1;while(lo<hi){const m=(lo+hi+1)>>1;if(TL[m].t0<=t)lo=m;else hi=m-1}
- const e=TL[lo],tau=t-e.t0;if(!e.d)return[e.a[0],e.a[1],e.a[2]];const ac=(e.v2-e.v1)/e.dur,sd=clamp(e.v1*tau+.5*ac*tau*tau,0,e.d);return lerpV(e.a,e.b,sd/e.d)}
 function buildAirliner(tail){const b=Builder(),W=[.88,.89,.9],Gy=[.62,.63,.66],D=[.08,.09,.12],Wg=[.70,.72,.75],Eg=[.8,.8,.82];
  const R=(z,r,yo,xo=0)=>{const a=[];for(let k=0;k<8;k++){const t=k*Math.PI/4;a.push([Math.cos(t)*r+xo,Math.sin(t)*r+yo,z])}return a};
  const rg=[R(-24,.5,1.3),R(-21.5,1.3,.8),R(-18.5,2,0),R(16,2,0),R(18.5,1.7,-.15),R(20.3,1.05,-.35)];b.loft(rg,(i,k)=>k>=4?Gy:W);
@@ -658,26 +656,73 @@ const gearMesh=(()=>{const b=Builder(),d=[.15,.15,.16];boxL(b,-.15,-4.6,13.8,.15
 const alBase=buildAirliner([1,0,1]),LIV=[[.1,.25,.65],[.75,.12,.1],[.08,.45,.3],[.95,.5,.1],[.55,.1,.5],[.05,.5,.6],[.9,.75,.1],[.3,.3,.32]];
 // shared world traffic: a fixed seed + the real-world clock means every session computes the same aircraft in the same places
 let seedS=20261127;const srnd=(a=1,b)=>{seedS|=0;seedS=seedS+0x6D2B79F5|0;let t=Math.imul(seedS^seedS>>>15,1|seedS);t=t+Math.imul(t^t>>>7,61|t)^t;const r=((t^t>>>14)>>>0)/4294967296;return b===undefined?r*a:a+r*(b-a)};
-const NAL=40,airliners=[],parked=[],holds=[],airways=[];let tt=0;
-for(const Ap of APTS)for(let i=0;i<NAL;i++){const a={Ap,ph:i*Ap.TT/NAL,liv:(i+Ap.idx)%8,pos:pathPos(Ap,i*Ap.TT/NAL),fwd:[-1,0,0],up:[0,1,0],right:[0,0,1],bank:0,gear:true,ll:0,air:false,seed:srnd(),loop:1};ortho(a);airliners.push(a)}
-for(A of APTS)for(const x of[2100,2160,2220,2280,2900,2960,3020,3080,3140,3200]){const a={liv:(x/60|0)%8,pos:MP(x,GA,385),fwd:[A.p[0],0,A.p[1]],up:[0,1,0],right:[A.d[0],0,A.d[1]],gear:true,ll:0,air:false,seed:srnd()};ortho(a);parked.push(a)}
-// holding stacks: 3 racetracks x 10 levels x 4 aircraft
-const HOLDS=[];// three racetrack holding stacks per airport, placed in that airport's own runway frame
-for(A of APTS){const hp=(x,z)=>{const w=MP(x,0,z);return[w[0],0,w[2]]},hd=(x,z)=>{const a=MP(2500+x*1000,AY,z*1000),b=MP(2500,AY,0);return norm([a[0]-b[0],0,a[2]-b[2]])};
+// ---------- scheduled airline traffic on the shared world clock: departures, arrivals and overflights between the map's airports and cities beyond the edge ----------
+const gh=(i,k,c)=>{let x=(Math.imul(i,374761393)+Math.imul(k,668265263)+Math.imul(c,-2048144777))|0;x=Math.imul(x^(x>>>13),1274126177);x^=x>>>16;return(x>>>0)/4294967296};
+const parked=[],holds=[];let tt=0,allAir=[];
+const MPa=(Ap,x,y,z)=>{const u=(x-2500)*Ap.sx,v=z*Ap.sz;return[Ap.c[0]+Ap.d[0]*u+Ap.p[0]*v,y-AY+Ap.ay,Ap.c[1]+Ap.d[1]*u+Ap.p[1]*v]};
+for(A of APTS)for(const x of(A.w>=2?[2100,2160,2220,2280,2900,2960,3020,3080,3140,3200]:[2160,2280,2960,3140])){const a={liv:(x/60|0)%8,pos:MP(x,GA,385),fwd:[A.p[0],0,A.p[1]],up:[0,1,0],right:[A.d[0],0,A.d[1]],gear:true,ll:0,air:false,seed:srnd()};ortho(a);parked.push(a)}
+// holding stacks over O'Hare and Midway: 3 racetracks x 10 levels x 4 aircraft
+const HOLDS=[];
+for(A of APTS.slice(0,2)){const hp=(x,z)=>{const w=MP(x,0,z);return[w[0],0,w[2]]},hd=(x,z)=>{const a=MP(2500+x*1000,AY,z*1000),b=MP(2500,AY,0);return norm([a[0]-b[0],0,a[2]-b[2]])};
  HOLDS.push({c:hp(17000,-7000),u:hd(0,1),b:2400+A.idx*160},{c:hp(17000,7500),u:hd(.3,1),b:2480+A.idx*160},{c:hp(-14000,-10000),u:hd(1,.2),b:2560+A.idx*160})}
 A=APTS[0];
 for(const H0 of HOLDS)for(let lv=0;lv<10;lv++)for(let q=0;q<4;q++)holds.push({h:H0,alt:H0.b+lv*320,ph:q/4+lv*.07,liv:(lv+q)%8,seed:srnd(),gear:false,ll:0,air:true,pos:[0,0,0],fwd:[1,0,0],up:[0,1,0],right:[0,0,1]});
-// airways: 12 routes x 45 aircraft, two directions per route, separated in height
-{const AW=28,PER=64,AL=96000;for(let k=0;k<AW;k++){const hd=k*Math.PI/AW*2.03+srnd(-.08,.08),d=[Math.sin(hd),0,Math.cos(hd)],p=[d[2],0,-d[0]],off=srnd(-14000,14000),alt=3600+k*190;
- for(let j=0;j<PER;j++){const back=j%2,sp=srnd(215,245);airways.push({d:back?mul(d,-1):d,p,off:off+(back?1800:0),alt:alt+(back?240:0),sp,s0:j/PER*AL+srnd(0,600),L:AL,liv:(k+j)%8,seed:srnd(),gear:false,ll:0,air:true,pos:[0,0,0],fwd:d,up:[0,1,0],right:[0,0,1]})}}}
-const allAir=airliners.concat(parked,holds,airways);
+// cities beyond the map edge, by true bearing from Chicago: flights enter and leave the world 430 km out
+const RX=430000,GATES=[['MINNEAPOLIS',310],['WINNIPEG',330],['SEATTLE',296],['SAN FRANCISCO',280],['DENVER',268],['LOS ANGELES',256],['PHOENIX',245],['KANSAS CITY',236],
+ ['DALLAS',224],['ST. LOUIS',212],['HOUSTON',202],['NEW ORLEANS',191],['NASHVILLE',174],['MIAMI',163],['ATLANTA',153],['CHARLOTTE',140],['WASHINGTON',115],['PHILADELPHIA',105],
+ ['NEW YORK',97],['BOSTON',88],['DETROIT',80],['TORONTO',67],['MONTREAL',56],['THUNDER BAY',350]].map(([name,b])=>({name,b,p:[-Math.sin(b/57.2958)*RX,Math.cos(b/57.2958)*RX]}));
+const SRC=APTS.map((A,i)=>({A,dt:400/A.w,off:gh(i,1,77)*400/A.w})).concat(GATES.map((G,i)=>({G,dt:100,off:gh(i,2,77)*100})));
+const APW=APTS.reduce((s,A)=>s+A.w,0),angD=(a,b)=>{const d=Math.abs(a-b)%360;return d>180?360-d:d};
+function pickApt(r,ex){let x=r*(APW-(ex?ex.w:0));for(const A of APTS){if(A===ex)continue;x-=A.w;if(x<=0)return A}return APTS[0]}
+const hz2=(a,b)=>Math.hypot(a[0]-b[0],a[2]-b[2]);
+// one flight: O airport or G0 gate -> D airport or G1 gate. Taxi legs are straight, the airborne part is a centripetal Catmull-Rom through control points
+function makeFlight(O,G0,D,G1,r3,r4){const nd=[],N=(p,v,dw=0)=>nd.push([p[0],p[1],p[2],v,dw]),C=[],gx=[2150,2500,2850,3200][r3*4|0];
+ const AR=[[52000,glide(52000)+300,0,200],[30000,glide(30000)+100,0,170],[13500,glide(13500),0,88],[9000,glide(9000),0,80],[6000,glide(6000),0,76]];
+ const st=O?MPa(O,-9000,2600,RZD):[G0.p[0],0,G0.p[1]],en=D?MPa(D,52000,0,0):[G1.p[0],0,G1.p[1]],dist=hz2(st,en);
+ const east=(en[0]<st[0])?1:0,cr=Math.min(12500,Math.min(11300,3200+dist*.028)+Math.floor(r4*4)*600+east*300);
+ if(O){const m=(x,y,z)=>MPa(O,x,y,z);N(m(gx,GA,300),3,8);N(m(gx+150,GA,TWZ),9);N(m(4100,GA,TWZ),12);N(m(4100,GA,-250),8);N(m(4070,GA,-340),5);N(m(4000,GA,RZD),3,10+r3*40);
+  for(const q of[[2300,GA,RZD,82],[1500,GA+60,RZD,88],[300,AY+300,RZD,95],[-4000,1500,RZD,130],[-9000,2600,RZD,170]])C.push([...m(q[0],q[1],q[2]),q[3]]);
+  const L0=C[C.length-1],h0=[-O.d[0],0,-O.d[1]],u=norm([en[0]-L0[0],0,en[2]-L0[2]]);let w=add(h0,u);w=len(w)<.3?[-h0[2],0,h0[0]]:norm(w);
+  C.push([L0[0]+w[0]*13000,L0[1]+800,L0[2]+w[2]*13000,190])}
+ else C.push([st[0],cr,st[2],232]);
+ let E=null;if(D){E=AR.map(q=>[...MPa(D,q[0],q[1],q[2]),q[3]]);const P0=C[C.length-1],dd=[D.d[0],0,D.d[1]],u=norm([P0[0]-E[0][0],0,P0[2]-E[0][2]]);let w=add(dd,u);w=len(w)<.3?[-dd[2],0,dd[0]]:norm(w);
+  E.unshift([E[0][0]+w[0]*12000,E[0][1]+800,E[0][2]+w[2]*12000,210])}
+ const B=E?E[0]:[en[0],cr,en[2],232],A0=C[C.length-1],L=hz2(A0,B),k=Math.max(1,Math.ceil(L/30000));
+ for(let i=1;i<k;i++){const s=i/k*L,f=i/k;C.push([A0[0]+(B[0]-A0[0])*f,Math.min(cr,A0[1]+s*.07,B[1]+(L-s)*.055),A0[2]+(B[2]-A0[2])*f,Math.min(235,A0[3]+s*.004,B[3]+(L-s)*.002)])}
+ if(E)C.push(...E);else C.push(B);
+ // centripetal Catmull-Rom (no loops or overshoot where the spacing changes from 300 m to 30 km)
+ const n=C.length;for(let i=0;i<n-1;i++){const p1=C[i],p2=C[i+1],p0=i?C[i-1]:p1.map((v,c)=>2*v-p2[c]),p3=i<n-2?C[i+2]:p2.map((v,c)=>2*v-p1[c]);
+  const dl=(a,b)=>Math.max(Math.pow(Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]),.5),1e-3),t1=dl(p0,p1),t2=t1+dl(p1,p2),t3=t2+dl(p2,p3),sl=Math.hypot(p2[0]-p1[0],p2[2]-p1[2]);
+  const ns=Math.min(40,Math.max(1,Math.ceil(sl/(sl>8000?2000:300))));
+  for(let q=i?1:0;q<=ns;q++){const t=t1+(t2-t1)*q/ns,P=[0,0,0];for(let c=0;c<3;c++){const a1=(t1-t)/t1*p0[c]+t/t1*p1[c],a2=(t2-t)/(t2-t1)*p1[c]+(t-t1)/(t2-t1)*p2[c],a3=(t3-t)/(t3-t2)*p2[c]+(t-t2)/(t3-t2)*p3[c],
+   b1=(t2-t)/t2*a1+t/t2*a2,b2=(t3-t)/(t3-t1)*a2+(t-t1)/(t3-t1)*a3;P[c]=(t2-t)/(t2-t1)*b1+(t-t1)/(t2-t1)*b2}N(P,p1[3]+(p2[3]-p1[3])*q/ns)}}
+ if(D){const m=(x,y,z)=>MPa(D,x,y,z);N(m(3700,GA+.3,0),72);N(m(1500,GA,0),14);N(m(1150,GA,15),10);N(m(1100,GA,60),9);N(m(1100,GA,TWZ),9);N(m(1200,GA,TWZ),10);N(m(gx-120,GA,TWZ),11);N(m(gx,GA,230),6);N(m(gx,GA,300),3,15)}
+ const P=[],T=[],V=[];let t=0;for(let i=0;i<nd.length;i++){const a=nd[i];if(i){const b=nd[i-1],d=Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);if(d<.01&&!a[4])continue;t+=2*d/(Math.max(a[3],2)+Math.max(b[3],2))}
+  P.push(a[0],a[1],a[2]);T.push(t);V.push(a[3]);if(a[4]){t+=a[4];P.push(a[0],a[1],a[2]);T.push(t);V.push(a[3])}}
+ return{P:new Float32Array(P),T:new Float32Array(T),V:new Float32Array(V),TT:t,O,D,G0,G1}}
+function buildFlight(si,n){const S=SRC[si],r1=gh(si,n,1),r2=gh(si,n,2);let O=null,G0=null,D=null,G1=null;
+ if(S.A){O=S.A;if(r1<.45)D=pickApt(r2,O);else G1=GATES[r2*GATES.length|0]}
+ else{G0=S.G;if(r1<.45)D=pickApt(r2,null);else{const c=GATES.filter(g=>angD(g.b,G0.b)>110);G1=c[r2*c.length|0]}}
+ const f=makeFlight(O,G0,D,G1,gh(si,n,3),gh(si,n,4));return Object.assign(f,{T0:n*S.dt+S.off,liv:gh(si,n,5)*8|0,seed:gh(si,n,6),pos:[0,0,0],fwd:[1,0,0],up:[0,1,0],right:[0,0,1],bank:0,gear:false,ll:0,air:true})}
+function fEval(f,t){t=clamp(t-f.T0,0,f.TT);const T=f.T,P=f.P;let lo=0,hi=T.length-1;while(lo<hi){const m=(lo+hi+1)>>1;if(T[m]<=t)lo=m;else hi=m-1}
+ const o=lo*3;if(lo>=T.length-1)return[P[o],P[o+1],P[o+2]];const dur=T[lo+1]-T[lo],dx=P[o+3]-P[o],dy=P[o+4]-P[o+1],dz=P[o+5]-P[o+2],d=Math.hypot(dx,dy,dz);if(d<.01||dur<=0)return[P[o],P[o+1],P[o+2]];
+ const tau=t-T[lo],v1=Math.max(f.V[lo],2),v2=Math.max(f.V[lo+1],2),k=clamp((v1*tau+.5*(v2-v1)/dur*tau*tau)/d,0,1);return[P[o]+dx*k,P[o+1]+dy*k,P[o+2]+dz*k]}
+const FC=new Map(),DMAX=5600;let flights=[],fLast=-1e9;
+function refreshFlights(){const act=[];
+ for(let si=0;si<SRC.length;si++){const S=SRC[si],n1=Math.floor((tt-S.off)/S.dt),n0=Math.floor((tt-DMAX-S.off)/S.dt);
+  for(let n=n0+1;n<=n1;n++){const k=si*1e7+n;let f=FC.get(k);if(f===undefined){f=buildFlight(si,n);FC.set(k,f)}
+   if(f){if(tt>f.T0+f.TT)FC.set(k,0);else act.push(f)}}
+  for(const k of FC.keys())if(Math.floor(k/1e7)===si&&k%1e7<=n0)FC.delete(k)}
+ flights=act;allAir=flights.concat(parked,holds)}
 function orientAir(a,f,bank,aoa){const fw=norm(add(f,mul(Y,aoa)));let fr=cross(fw,Y);fr=len(fr)<.01?(a.mr||[1,0,0]):norm(fr);const bu=cross(fr,fw);
  const o={fwd:fw,up:norm(add(mul(bu,Math.cos(bank)),mul(fr,Math.sin(bank)))),right:fr};ortho(o);a.mf=o.fwd;a.mu=o.up;a.mr=o.right}
 for(const a of parked)orientAir(a,a.fwd,0,0);
-function updateTraffic(dt){tt=Date.now()/1000-1.7e9;
- for(const a of airliners){const Ap=a.Ap,t=tt+a.ph,p=pathPos(Ap,t),d=sub(pathPos(Ap,t+1),pathPos(Ap,t-1)),sp=len(d)/2;a.pos=p;
-  if(len(d)>.3)a.fwd=norm(lerpV(a.fwd,norm(d),Math.min(1,dt*3)));const agl=p[1]-Ap.ay-4.6;a.air=agl>3;
-  let bk=0;if(a.air){const f1=sub(p,pathPos(Ap,t-2)),f2=sub(pathPos(Ap,t+2),p);if(len(f1)>1&&len(f2)>1){const h1=norm([f1[0],0,f1[2]]),h2=norm([f2[0],0,f2[2]]),lat=dot(h2,norm(cross(h1,Y)));bk=clamp(Math.atan(sp*Math.asin(clamp(lat,-1,1))/19.6),-.5,.5)}}
+function updateTraffic(dt){tt=Date.now()/1000-1.7e9;if(Math.abs(tt-fLast)>1){fLast=tt;refreshFlights()}const e=cam.eye;
+ for(const a of flights){const t=tt,p=fEval(a,t);a.pos=p;const agl=p[1]-7.6;a.air=agl>3;const ex=p[0]-e[0],ez=p[2]-e[2];
+  if(ex*ex+ez*ez>1e10){if(!a.mf||a.far!==true){const d=sub(fEval(a,t+4),p);if(len(d)>.3)a.fwd=norm(d);orientAir(a,a.fwd,0,.02);a.far=true}continue}a.far=false;
+  const d=sub(fEval(a,t+1),fEval(a,t-1)),sp=len(d)/2;
+  if(len(d)>.3)a.fwd=norm(lerpV(a.fwd,norm(d),Math.min(1,dt*3)));
+  let bk=0;if(a.air){const f1=sub(p,fEval(a,t-2)),f2=sub(fEval(a,t+2),p);if(len(f1)>1&&len(f2)>1){const h1=norm([f1[0],0,f1[2]]),h2=norm([f2[0],0,f2[2]]),lat=dot(h2,norm(cross(h1,Y)));bk=clamp(Math.atan(sp*Math.asin(clamp(lat,-1,1))/19.6),-.5,.5)}}
   a.bank+=(bk-a.bank)*Math.min(1,dt*2);orientAir(a,a.fwd,a.bank,a.air?(agl<2500?.06:.03):0);a.gear=agl<400;a.ll=a.air?(agl<1200?1:0):(sp>20?1:.35)}
  const Ls=6000,r=2500,Pm=2*Ls+2*Math.PI*r,V=125;
  for(const a of holds){const u=a.h.u,w=[u[2],0,-u[0]],C=a.h.c;let s2=((tt*V/Pm+a.ph)%1)*Pm,p,f,cen=null;
@@ -686,14 +731,14 @@ function updateTraffic(dt){tt=Date.now()/1000-1.7e9;
   else if(s2<2*Ls+Math.PI*r){p=add(add(C,mul(u,Ls/2-(s2-Ls-Math.PI*r))),mul(w,-r));f=mul(u,-1)}
   else{const an=(s2-2*Ls-Math.PI*r)/r,c4=add(C,mul(u,-Ls/2));p=add(add(c4,mul(w,-r*Math.cos(an))),mul(u,-r*Math.sin(an)));f=add(mul(w,Math.sin(an)),mul(u,-Math.cos(an)));cen=c4}
   p[1]=a.alt;a.pos=p;let bk=0;if(cen){const cd=norm([cen[0]-p[0],0,cen[2]-p[2]]);bk=.42*Math.sign(dot(cd,cross(norm(f),Y)))}orientAir(a,norm(f),bk,.04)}
- for(const a of airways){const al=((tt*a.sp+a.s0)%a.L)-a.L/2;a.pos=add(add(mul(a.d,al),mul(a.p,a.off)),[0,a.alt,0]);if(!a.mf)orientAir(a,a.d,0,.02)}}
-const IST=20,instData=new Float32Array(allAir.length*IST),gearData=new Float32Array(allAir.length*IST),instBuf=gl.createBuffer(),gearBuf=gl.createBuffer();
+}
+const IST=20,MAXA=6000,instData=new Float32Array(MAXA*IST),gearData=new Float32Array(MAXA*IST),instBuf=gl.createBuffer(),gearBuf=gl.createBuffer();
 function addInst(m,buf){gl.bindVertexArray(m.vao);gl.bindBuffer(gl.ARRAY_BUFFER,buf);for(let i=0;i<4;i++){gl.enableVertexAttribArray(3+i);gl.vertexAttribPointer(3+i,4,gl.FLOAT,false,IST*4,i*16);gl.vertexAttribDivisor(3+i,1)}
  gl.enableVertexAttribArray(7);gl.vertexAttribPointer(7,3,gl.FLOAT,false,IST*4,64);gl.vertexAttribDivisor(7,1);gl.bindVertexArray(null)}
 addInst(alBase,instBuf);addInst(gearMesh,gearBuf);
 const airVis=a=>{const e=cam.eye,d=sub(a.pos,e),dd=dot(d,d);if(dd>90000*90000)return false;if(dd>90000&&dot(d,norm(sub(cam.look,e)))<0)return false;return true};
 function drawAirport(draw,I4){gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(-2,-4);draw(apMesh,I4,.1,1,1);gl.polygonOffset(-4,-8);draw(mkMesh,I4,.1,1,1);gl.disable(gl.POLYGON_OFFSET_FILL);draw(bdMesh,I4,.2,1,1);
- let n=0,g=0;const ce=cam.eye;for(const a of allAir){if(!(a.vis=airVis(a)))continue;{const dx=a.pos[0]-ce[0],dy=a.pos[1]-ce[1],dz=a.pos[2]-ce[2];if(dx*dx+dy*dy+dz*dz>9e8)continue}const r=a.mr,u=a.mu,f=a.mf,p=a.pos,c=LIV[a.liv],o=n*IST;
+ let n=0,g=0;const ce=cam.eye;for(const a of allAir){if(!(a.vis=airVis(a))||n>=MAXA)continue;{const dx=a.pos[0]-ce[0],dy=a.pos[1]-ce[1],dz=a.pos[2]-ce[2];if(dx*dx+dy*dy+dz*dz>9e8)continue}const r=a.mr,u=a.mu,f=a.mf,p=a.pos,c=LIV[a.liv],o=n*IST;
   instData.set([-r[0],-r[1],-r[2],0,u[0],u[1],u[2],0,f[0],f[1],f[2],0,p[0],p[1],p[2],1,c[0],c[1],c[2],0],o);if(a.gear){gearData.set(instData.subarray(o,o+IST),g*IST);g++}n++}
  gl.useProgram(alP.p);const A=alP.u;setCommon(A);gl.uniformMatrix4fv(A.uVP,false,VP);gl.uniform1f(A.uSpec,.55);gl.uniform1f(A.uTwo,1);gl.uniform1f(A.uAlpha,1);
  if(n){gl.bindBuffer(gl.ARRAY_BUFFER,instBuf);gl.bufferData(gl.ARRAY_BUFFER,instData.subarray(0,n*IST),gl.DYNAMIC_DRAW);gl.bindVertexArray(alBase.vao);gl.drawArraysInstanced(gl.TRIANGLES,0,alBase.n,n)}
@@ -709,7 +754,7 @@ function putAirport(){const e0=cam.eye;for(const Ap of APTS){const dc=sub(Ap.cen
 // ---------- floating emerald islands (same seed for every player) ----------
 const ISL=[],islU=new Float32Array(48);
 {let sd=777;const ir=(a=1,b)=>{sd|=0;sd=sd+0x6D2B79F5|0;let t=Math.imul(sd^sd>>>15,1|sd);t=t+Math.imul(t^t>>>7,61|t)^t;const r=((t^t>>>14)>>>0)/4294967296;return b===undefined?r*a:a+r*(b-a)};
- const pts=[];for(const Ap of APTS)for(let t=0;t<Ap.TT;t+=3)pts.push(pathPos(Ap,t));
+ const pts=[];for(const Ap of APTS.slice(0,2))for(let g=0;g<GATES.length;g+=3)for(const f of[makeFlight(Ap,null,null,GATES[g],.5,.5),makeFlight(null,GATES[g],Ap,null,.5,.5)])for(let k=0;k<f.T.length;k++){const p=[f.P[k*3],f.P[k*3+1],f.P[k*3+2]];if(Math.hypot(p[0]-ACT[0],p[2]-ACT[2])<16000)pts.push(p)}
  let tries=0;while(ISL.length<12&&tries<6000){tries++;const r=ir(600,850),x=ACT[0]+ir(-9200,9200),z=ACT[2]+ir(-9200,9200),g=Math.max(groundAt(x,z),0),dep=r*.86;if(Math.abs(x)>HALF-1500||Math.abs(z)>HALF-1500)continue;
   const lo=Math.max(floorAt(x,z)+dep+450,900),hi=3048;if(lo>hi)continue;const y=ir(lo,hi);
   if(Math.abs(Math.hypot(x-ACT[0],z-ACT[2])-7000)<r+700||Math.hypot(x-ACT[0],z-ACT[2])<4000+r)continue;
@@ -760,9 +805,8 @@ function recordTrails(){const list=[pl,...enemies,...remotes.values()];for(const
  if(!last||tt-last.t>=.25)o.trail.push({p:add(o.pos,mul(o.fwd,-10)),t:tt});while(o.trail.length&&tt-o.trail[0].t>CTAGE)o.trail.shift()}}
 function drawContrails(){ctN=0;const ce=cam.eye;
  for(const a of allAir){if(!a.vis||!a.air)continue;const dx=a.pos[0]-ce[0],dz=a.pos[2]-ce[2];if(dx*dx+dz*dz>3.2e4*3.2e4)continue;const pts=[];
-  if(a.d){const al=((tt*a.sp+a.s0)%a.L)-a.L/2;for(const g of CTA){if(al-a.sp*g<-a.L/2)break;pts.push([add(a.pos,mul(a.d,-a.sp*g-26)),g])}}
-  else if(a.h){for(const g of CTA)pts.push([holdPos(a,tt-g),g]);pts[0][0]=add(a.pos,mul(a.mf,-26))}
-  else if(a.Ap){for(const g of CTA){const p=pathPos(a.Ap,tt+a.ph-g);if(p[1]<a.Ap.ay+40)break;pts.push([g?p:add(a.pos,mul(a.mf,-26)),g])}}
+  if(a.h){for(const g of CTA)pts.push([holdPos(a,tt-g),g]);pts[0][0]=add(a.pos,mul(a.mf,-26))}
+  else if(a.T){for(const g of CTA){if(tt-g<a.T0)break;const p=fEval(a,tt-g);if(p[1]<50)break;pts.push([g?p:add(a.pos,mul(a.mf,-26)),g])}}
   if(pts.length>1)ctRibbon(pts,5)}
  {let nr=0;for(let i=0;i<GN&&nr<700;i++){if(!gVis[i]||gDist[i]>GNEAR||GTY[gT[i]].m===1)continue;const pts=[],o=i*3;for(const g of[0,1.5,4,8,13,19,25,30]){if(g){gEval(i,tt-g,false);pts.push([[P3[0],P3[1],P3[2]],g])}else pts.push([[gPos[o]-gF[o]*26*GTY[gT[i]].sc,gPos[o+1]-gF[o+1]*26*GTY[gT[i]].sc,gPos[o+2]-gF[o+2]*26*GTY[gT[i]].sc],0])}ctRibbon(pts,4*GTY[gT[i]].sc);nr++}}
  for(const o of [pl,...enemies,...remotes.values()]){if(!o||!o.trail||!o.trail.length)continue;const live=o===pl?pl.alive:o.isRemote?o.alive:(o.alive&&o.dying<=0);
@@ -770,15 +814,17 @@ function drawContrails(){ctN=0;const ce=cam.eye;
  if(!ctN)return;gl.useProgram(ctP.p);const u=ctP.u;gl.uniformMatrix4fv(u.uVP,false,VP);gl.uniform3fv(u.uCam,ce);gl.uniform3fv(u.uFog,FOG);gl.uniform1f(u.uFogD,FOGD);gl.uniform1f(u.uDB,DAYB);
  gl.depthMask(false);gl.bindVertexArray(ctVao);gl.bindBuffer(gl.ARRAY_BUFFER,ctBuf);gl.bufferData(gl.ARRAY_BUFFER,ctData.subarray(0,ctN*5),gl.DYNAMIC_DRAW);gl.drawArrays(gl.TRIANGLES,0,ctN);gl.depthMask(true);gl.useProgram(meshP.p)}
 
-// ---------- 20,000 more aircraft of all sorts, wandering between random waypoints (hash + world clock: identical for every player) ----------
-const GN=20000,GAREA=30000,GVIEW=30000,GNEAR=9000;
+// ---------- 50,000 more aircraft of all sorts, spread over the whole map, wandering between random waypoints (hash + world clock: identical for every player) ----------
+const GN=50000,GAREA=RG?RG.meta.radius*.95:HALF,GVIEW=30000,GNEAR=9000;
 const GTY=[{m:0,sc:1,v:230,lo:7000,hi:11500,R:[14000,26000],w:.17,sp:18},{m:0,sc:.72,v:200,lo:5000,hi:9500,R:[10000,20000],w:.16,sp:18},
  {m:0,sc:1.45,v:235,lo:8500,hi:12000,R:[16000,28000],w:.05,sp:18},{m:0,sc:.42,v:210,lo:6000,hi:12500,R:[9000,20000],w:.14,sp:18},
  {m:1,sc:1,v:62,lo:2600,hi:4200,R:[2500,7000],w:.25,sp:5.6},{m:1,sc:1.7,v:110,lo:3000,hi:7000,R:[5000,12000],w:.11,sp:5.6},{m:2,sc:1,v:260,lo:3000,hi:9000,R:[8000,18000],w:.12,sp:6.6}];
-const gh=(i,k,c)=>{let x=(Math.imul(i,374761393)+Math.imul(k,668265263)+Math.imul(c,-2048144777))|0;x=Math.imul(x^(x>>>13),1274126177);x^=x>>>16;return(x>>>0)/4294967296};
 const gT=new Uint8Array(GN),gH=new Float32Array(GN*2),gR=new Float32Array(GN),gL=new Float32Array(GN),gP=new Float32Array(GN),gA0=new Float32Array(GN),gDA=new Float32Array(GN),gLiv=new Uint8Array(GN);
 for(let i=0;i<GN;i++){let a=gh(i,0,1),t=0;while(t<GTY.length-1&&a>=GTY[t].w){a-=GTY[t].w;t++}const ty=GTY[t];gT[i]=t;
- gH[i*2]=(gh(i,0,2)*2-1)*GAREA;gH[i*2+1]=(gh(i,0,3)*2-1)*GAREA;const R=ty.R[0]+(ty.R[1]-ty.R[0])*gh(i,0,4);gR[i]=R;
+ {// homes: 30% around Chicago, 20% around the other airports, the rest anywhere on the map
+  const q=gh(i,0,13),an=gh(i,0,2)*6.2832,u=Math.sqrt(gh(i,0,3));let cx=0,cz=0,rr=GAREA;
+  if(q<.3)rr=Math.min(60000,GAREA);else if(q<.5){const Ap=APTS[gh(i,0,14)*APTS.length|0];cx=Ap.c[0];cz=Ap.c[1];rr=Math.min(40000,GAREA)}
+  gH[i*2]=cx+Math.cos(an)*rr*u;gH[i*2+1]=cz+Math.sin(an)*rr*u}const R=ty.R[0]+(ty.R[1]-ty.R[0])*gh(i,0,4);gR[i]=R;
  const da=(.5+.9*gh(i,0,5))*(gh(i,0,6)<.5?-1:1);gDA[i]=da;gA0[i]=gh(i,0,7)*6.2832;gL[i]=Math.max(20,2*R*.78*Math.sin(Math.abs(da)/2)/ty.v);gP[i]=gh(i,0,8)*1e5;gLiv[i]=gh(i,0,9)*8|0}
 const W4=new Float64Array(12),P3=new Float64Array(3),D3=new Float64Array(3),A3=new Float64Array(3);
 const GW=new Float32Array(GN*12),gK=new Int32Array(GN).fill(-2147483648);
@@ -849,8 +895,11 @@ function steer(o,d,rate,dt){o.fwd=turn(o.fwd,d,rate*dt);const lat=clamp(dot(d,o.
  o.up=norm(lerpV(o.up,tu,Math.min(1,dt*3)));ortho(o)}
 const GOAL=20,LOCK=.5,NE=8,CEIL=30480;// 100,000 ft
 let freeplay=false,pl,enemies=[],missiles=[],bullets=[],target=null,lockT=0,score=0,kills=0,time=0,state='menu',overT=0,msgs=[],shake=0,gunCd=0,camMode=0,invert=false,pylonSide=0;
+// enemies roam the whole map: keep points inside the region disc (or the core square without region data)
+const mapR=()=>RG?REG.radius*.92:HALF*.85;
+function clampMap(x,z){const R=mapR();if(!RG)return[clamp(x,-R,R),clamp(z,-R,R)];const h=Math.hypot(x,z);return h>R?[x*R/h,z*R/h]:[x,z]}
 function spawnEnemy(e,near){const a=rnd(Math.PI*2),d=near?rnd(3000,6500):rnd(1500,7000),c=near?pl.pos:ACT;
- let x=c[0]+Math.cos(a)*d,z=c[2]+Math.sin(a)*d;x=clamp(x,-HALF*.85,HALF*.85);z=clamp(z,-HALF*.85,HALF*.85)
+ let[x,z]=clampMap(c[0]+Math.cos(a)*d,c[2]+Math.sin(a)*d);
  const o=plane([x,floorAt(x,z)+rnd(700,1600),z],[rnd(-1,1),0,rnd(-1,1)],230);
  Object.assign(e,o,{mode:'patrol',think:0,wp:[0,1500,0],fireCd:rnd(6,12),seed:rnd(10),respawn:0,trail:[]});return e}
 function reset(){const sa=rnd(Math.PI*2),sp0=[clamp(ACT[0]+Math.sin(sa)*7000,-HALF*.9,HALF*.9),1100,clamp(ACT[2]+Math.cos(sa)*7000,-HALF*.9,HALF*.9)];pl=Object.assign(plane(sp0,[ACT[0]-sp0[0],0,ACT[2]-sp0[2]],250),{throttle:.55,thrSet:.55,abl:0,msl:80,gun:900,pyl:[0,0],ctl:{p:0,r:0,y:0}});
@@ -940,14 +989,14 @@ function updateEnemies(dt){let eMsl=missiles.filter(m=>!m.friendly).length;
   const toP=sub(pl.pos,e.pos),dP=len(toP);e.think-=dt;
   const chase=pl.alive&&state==='play';e.mode=chase?'attack':'patrol';
   if(e.think<=0||(!chase&&!e.wp)){e.think=rnd(2,5);
-   if(e.mode==='patrol'){const a=rnd(Math.PI*2),r=rnd(0,9000);e.wp=[clamp(ACT[0]+Math.cos(a)*r,-HALF*.85,HALF*.85),0,clamp(ACT[2]+Math.sin(a)*r,-HALF*.85,HALF*.85)];e.wp[1]=floorAt(e.wp[0],e.wp[2])+rnd(700,1800)}}
+   if(e.mode==='patrol'){const a=rnd(Math.PI*2),r=rnd(4000,30000),[wx,wz]=clampMap(e.pos[0]+Math.cos(a)*r,e.pos[2]+Math.sin(a)*r);e.wp=[wx,0,wz];e.think=rnd(25,60);e.wp[1]=floorAt(e.wp[0],e.wp[2])+rnd(700,1800)}}
   if(!e.off)e.off=mul(rndDir(),rnd(40,200));
   const tg=chase?add(add(pl.pos,mul(pl.fwd,pl.speed*clamp(dP/(e.speed+1),0,2.5)*.6)),e.off):e.wp;let d=norm(sub(tg,e.pos));
   if(chase&&dP<130)d=norm(add(d,mul(e.up,2.5)));
   const behind=-dot(pl.fwd,toP)/dP;if(!freeplay&&behind>.9&&dP<900&&pl.alive)d=norm(add(d,add(mul(e.right,Math.sin(time*1.4+e.seed)*1.6),mul(Y,Math.cos(time*.9+e.seed)*.8))));
   const ah=add(e.pos,mul(e.fwd,e.speed*3)),clr=Math.min(e.pos[1]-floorAt(e.pos[0],e.pos[2]),ah[1]-floorAt(ah[0],ah[2]));
   const minC=chase?240:380;if(clr<minC)d=norm(add(d,[0,(minC-clr)/90,0]));const dmax=chase?-.92:-.55;if(d[1]<dmax)d=norm([d[0],dmax,d[2]]);
-  if(Math.hypot(e.pos[0]-ACT[0],e.pos[2]-ACT[2])>(chase?17000:11000))d=norm(add(d,mul(norm([ACT[0]-e.pos[0],0,ACT[2]-e.pos[2]]),1.5)));
+  {const[cx,cz]=clampMap(e.pos[0],e.pos[2]);if(cx!==e.pos[0]||cz!==e.pos[2])d=norm(add(d,mul(norm([-e.pos[0],0,-e.pos[2]]),1.5)))}
   for(const I of ISL){const dx=e.pos[0]-I.c[0],dz=e.pos[2]-I.c[2],hd=Math.hypot(dx,dz);if(hd<I.r+550&&e.pos[1]>I.c[1]-I.dep-250&&e.pos[1]<I.c[1]+I.hc+250)d=norm(add(d,add(mul(norm([dx,0,dz]),2),[0,e.pos[1]>I.c[1]-I.dep*.5?1.6:-1.6,0])))}
   if(e.pos[1]>CEIL-600)d=norm(add(d,[0,-1.5,0]));
   if(chase){steerBFM(e,d,1.0,dt);const ts=clamp(pl.speed*(dP>1500?1.25:dP<400?.95:1.05),200,400);e.speed+=((ts-e.speed)*.6-9.8*1.2*e.fwd[1])*dt;e.speed=clamp(e.speed,150,430)}

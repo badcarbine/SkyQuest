@@ -5,7 +5,10 @@ The air-combat game now takes place over Chicago, built from OpenStreetMap data:
 - ~1.23 million real buildings (downtown and every large or tall building as its real outline and
   height; everything else as a box of the right size, rotation and height), solid to fly into
 - streets, alleys, rail lines, parks, rivers and the Lake Michigan shoreline painted on the ground
-- airports at O'Hare (runways 10L/10C) and Midway (4R/4L) with the airliner traffic and holding stacks
+- airports at O'Hare (runways 10L/10C) and Midway (4R/4L), plus Milwaukee, Kenosha, Rockford, Madison, Gary,
+  South Bend, Indianapolis, Kalamazoo and Grand Rapids; scheduled airline flights between them and to/from
+  24 cities beyond the map edge (some only pass through), holding stacks at O'Hare/Midway, 50,000 GA aircraft
+  spread over the whole map, and enemy fighters that roam the entire map
 - rainbow AA turrets scattered across the city, on streets, in parks and on rooftops (their bolts reach
   you below 5,000 ft but do no damage: only enemy aircraft can hurt you)
 - a full day/night cycle: 1 game hour = 1 real minute, so a day lasts 24 minutes; the sun moves across the sky
