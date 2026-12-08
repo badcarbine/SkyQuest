@@ -12,8 +12,14 @@ The air-combat game now takes place over Chicago, built from OpenStreetMap data:
   with shadows and reflections following it, sunsets turn the sky orange, and at night there is
   moonlight, stars, lit windows and glowing streets (clock top right)
 - skyscraper shadows and lake reflections in ray-tracing mode (T)
+- beyond the 41 km Chicago core the map keeps going to about 214 miles out (Milwaukee, Madison, Rockford,
+  Peoria, South Bend, Kalamazoo, the Wisconsin and Michigan shores and the farmland between): another ~13 million
+  buildings (boxes, plus real outlines for big and tall ones), roads, rail, rivers, lakes, parks, forest and
+  farm fields, streamed from map/region/ in 10 km tiles as you fly. Draw distances are unchanged; a coarse
+  overview image covers everything farther away. AA guns appear on the tiles near you.
 
 Map data (c) OpenStreetMap contributors, ODbL (https://www.openstreetmap.org/copyright).
+Region data (c) OpenStreetMap contributors and Overture Maps Foundation (https://overturemaps.org), ODbL / CDLA.
 
 Map files
 ---------
@@ -22,6 +28,9 @@ while playing:
     map/chicago.bin   buildings + land/lake mask (gzip; ~10 MB)
     map/ground.webp   ground image for the whole 41 x 41 km map (4096 px, 10 m per pixel)
     map/detail.webp   sharper ground image for downtown (4096 px, 2.5 m per pixel)
+    map/region/region.json, overview.webp, mask.png   index, whole-region overview and land/water mask
+    map/region/t_<i>_<j>.bin   3,213 region tiles (ground image + buildings, ~60 KB each, ~185 MB in total)
+The whole map folder is about 200 MB, but a player only downloads the tiles near where they fly.
 Upload the map folder together with index.html. The game must be served over http(s); opening
 index.html straight from disk will not load the map (browsers block that). For a quick local test run
     python3 -m http.server
@@ -34,6 +43,12 @@ Rebuilding the map (optional)
     python3 tools/extract_osm.py  Chicago.osm.pbf raw.pkl
     python3 tools/extract_lake.py Chicago.osm.pbf lake.pkl
     python3 tools/build_chicago.py raw.pkl map lake.pkl
+Region (Overture Maps data, read straight from its public S3 bucket; ~15 GB RAM for the build):
+    pip install pyarrow shapely requests pillow numpy
+    python3 tools/fetch_buildings.py bld.pkl 358400
+    python3 tools/fetch_ground.py ground.pkl 358400
+    NR=35 RCUT=353000 PROCS=2 python3 tools/build_region.py bld.pkl ground.pkl map/ground.webp map/region 200 15.06
+  (the last two numbers are the budget for the whole map folder in MB and the size of the core files in MB)
 
 SKY QUEST - multiplayer setup on your own web server
 ====================================================
