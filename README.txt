@@ -6,7 +6,11 @@ The air-combat game now takes place over Chicago, built from OpenStreetMap data:
   height; everything else as a box of the right size, rotation and height), solid to fly into
 - streets, alleys, rail lines, parks, rivers and the Lake Michigan shoreline painted on the ground
 - airports at O'Hare (runways 10L/10C) and Midway (4R/4L) with the airliner traffic and holding stacks
-- rainbow AA turrets scattered across the city, on streets, in parks and on rooftops
+- rainbow AA turrets scattered across the city, on streets, in parks and on rooftops (their bolts reach
+  you below 5,000 ft but do no damage: only enemy aircraft can hurt you)
+- a full day/night cycle: 1 game hour = 1 real second, so a day lasts 24 s; the sun moves across the sky
+  with shadows and reflections following it, sunsets turn the sky orange, and at night there is
+  moonlight, stars, lit windows and glowing streets (clock top right)
 - skyscraper shadows and lake reflections in ray-tracing mode (T)
 
 Map data (c) OpenStreetMap contributors, ODbL (https://www.openstreetmap.org/copyright).
