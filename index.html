@@ -114,7 +114,10 @@ uniform sampler2D uGTex,uDTex;uniform vec4 uGR,uDR;uniform float uGT,uBld;
 vec3 gcol(vec2 xz){vec2 t=(uGR.xy+uGR.z-xz)/uGR.z,d=(uDR.xy+uDR.z-xz)/uDR.z;vec3 c=texture(uGTex,t).rgb,e=texture(uDTex,clamp(d,0.,1.)).rgb;float m=min(min(d.x,d.y),min(1.-d.x,1.-d.y));return mix(c,e,smoothstep(0.,.02,m))*1.02;}
 vec3 bwin(vec3 c,vec3 n,vec3 w){vec2 tg=normalize(vec2(-n.z,n.x)+1e-5);float a=w.y/3.7,b=dot(w.xz,tg)/3.1,fa=fwidth(a)+fwidth(b),fy=fract(a),fx=fract(b);
  float wall=step(abs(n.y),.3)*step(6.5,w.y)*step(.5,uBld),m=step(.3,fy)*step(fy,.86)*step(.14,fx)*step(fx,.86)*(1.-smoothstep(.2,.5,fa))*wall;
- c=mix(c,vec3(.17,.22,.29),wall*.3*smoothstep(.2,.5,fa));float lit=step(.62,fract(sin(dot(vec3(floor(a),floor(b),dot(floor(w.xz/23.),vec2(1.7,9.3))),vec3(12.9898,78.233,37.719)))*43758.5453));EM_=uNight*vec3(1.,.78,.45)*(m*lit*1.1+wall*smoothstep(.2,.5,fa)*.13*(.4+fract(sin(dot(floor(w.xz/31.),vec2(5.13,9.71)))*4375.5)));return mix(c,vec3(.15,.2,.27)+c*.18,m*.8);}
+ c=mix(c,vec3(.17,.22,.29),wall*.3*smoothstep(.2,.5,fa));EM_=vec3(0.);if(uNight>.01&&wall>0.){float bh=fract(sin(dot(floor(w.xz/31.),vec2(5.13,9.71)))*4375.5),L=clamp(ceil(log2(max(fa,1e-4)*3.)),0.,4.),sc=exp2(L);vec2 g=vec2(b,a)/sc,f=fract(g);float e=clamp(fa/sc,.02,.5)*.5;
+ vec2 lo=smoothstep(vec2(.14,.3)-e,vec2(.14,.3)+e,f),hi=1.-smoothstep(vec2(.86)-e,vec2(.86)+e,f);
+ float lit=step(.62,fract(sin(dot(vec3(floor(g),L*7.1+bh*13.),vec3(12.9898,78.233,37.719)))*43758.5453));
+ EM_=uNight*vec3(1.,.78,.45)*(lo.x*lo.y*hi.x*hi.y*lit*(1.1+.2*L)+.04*bh);}return mix(c,vec3(.15,.2,.27)+c*.18,m*.8);}
 uniform float uWire;uniform vec3 uSun,uCam,uFog;uniform float uSpec,uAlpha,uFogD,uTwo,uTime;out vec4 o;
 void main(){vec3 C_=uGT>.5?gcol(vW.xz):bwin(vC,vN,vW);if(uGT>.5){float mx=max(C_.r,max(C_.g,C_.b)),mn=min(C_.r,min(C_.g,C_.b));EM_=uNight*vec3(1.,.6,.28)*.5*step(mx-mn,.035)*smoothstep(.24,.27,mx)*(1.-smoothstep(.40,.43,mx));}if(uSpec>1.5&&uSpec<2.5&&landH(vW.xz)>-4.)discard;if(uWire>.5){float dd=length(uCam-vW),a=1.;if(uWire<1.5){float e=min(min(vB.x,vB.y),vB.z),fw=max(fwidth(e),1e-4);a=1.-smoothstep(0.,fw*1.3,e);if(a<.08)discard;}float fd=exp(-dd/(uFogD*1.6));o=vec4(vec3(.45,1.,.7)*(.25+.75*fd)*a+vec3(0.,.02,.01),1.);return;}vec3 n=normalize(vN);if(uTwo>.5&&!gl_FrontFacing)n=-n;if(uSpec>2.5){vec3 gv=normalize(uCam-vW);float gd=length(uCam-vW),df=max(dot(n,uSun),0.);vec3 gr=reflect(-gv,n);float sp=pow(max(dot(gr,uSun),0.),60.),fr=pow(1.-max(dot(n,gv),0.),3.),pul=.75+.25*sin(uTime*1.6+dot(vW.xz,vec2(.002,.003)));vec3 gc=C_*(.25+.55*df)+C_*1.1*pul+vec3(.85,1.,.9)*sp*1.8+vec3(.5,1.,.75)*fr*.55;float fg=clamp((1.-exp(-pow(gd/uFogD,1.5)))*.6,0.,1.);o=vec4(mix(gc,uFog,fg),1.);return;}
 vec3 v=normalize(uCam-vW);float d=max(dot(n,uSun),0.);
@@ -125,7 +128,7 @@ if(uSpec>1.5){float fr=pow(1.-max(dot(n,v),0.),4.);col=mix(col,uFog*1.05,fr*.7);
 else col+=uSpec*pow(max(dot(n,h),0.),40.)*uSunC*.65;
 float dist=length(uCam-vW);float f=1.-exp(-pow(dist/uFogD,1.5));
 f*=mix(1.,.55,clamp(vW.y/4000.,0.,1.));
-o=vec4(mix(col,uFog,clamp(f,0.,1.))+EM_*(1.-clamp(f,0.,1.)*.6),uAlpha);}`;
+o=vec4(mix(col,uFog,clamp(f,0.,1.))+EM_*(1.-clamp(f,0.,1.)*.3),uAlpha);}`;
 const meshB=prog(`layout(location=0)in vec3 aP;layout(location=1)in vec3 aN;layout(location=2)in vec3 aC;
 uniform mat4 uVP,uM;out vec3 vN,vC,vW,vB;
 void main(){int ix_=gl_VertexID%3;vB=vec3(ix_==0?1.:0.,ix_==1?1.:0.,ix_==2?1.:0.);vec4 w=uM*vec4(aP,1.);vW=w.xyz;vN=mat3(uM)*aN;vC=aC;gl_Position=uVP*w;}`,
@@ -319,7 +322,7 @@ if(uSpec>1.5){float fr=pow(1.-max(dot(n,v),0.),4.);col=mix(col,uFog*1.05,fr*.7);
 else col+=uSpec*pow(max(dot(n,h),0.),40.)*uSunC*.65;
 float dist=length(uCam-vW);float f=1.-exp(-pow(dist/uFogD,1.5));
 f*=mix(1.,.55,clamp(vW.y/4000.,0.,1.));
-o=vec4(mix(col,uFog,clamp(f,0.,1.))+EM_*(1.-clamp(f,0.,1.)*.6),uAlpha);}`);
+o=vec4(mix(col,uFog,clamp(f,0.,1.))+EM_*(1.-clamp(f,0.,1.)*.3),uAlpha);}`);
 const NAA=6144,aa=[];// spread evenly over Chicago's land: one per cell of a jittered grid, in streets, parks or on rooftops
 {let land=0;for(let k=0;k<N*N;k++)if((MAP.mask[k>>3]>>(k&7))&1)land++;const L=HALF*.97,GS=Math.sqrt(land/(N*N)*(2*HALF)**2/NAA)*.98;
  const ok=(x,z)=>{const g=groundAt(x,z);if(g<2.5||inApt(x,z,500))return null;const b=bldAt(x,z);
@@ -389,7 +392,7 @@ if(uSpec>1.5){float fr=pow(1.-max(dot(n,v),0.),4.);col=mix(col,uFog*1.05,fr*.7);
 else col+=uSpec*pow(max(dot(n,h),0.),40.)*uSunC*.65;
 float dist=length(uCam-vW);float f=1.-exp(-pow(dist/uFogD,1.5));
 f*=mix(1.,.55,clamp(vW.y/4000.,0.,1.));
-o=vec4(mix(col,uFog,clamp(f,0.,1.))+EM_*(1.-clamp(f,0.,1.)*.6),uAlpha);}`);
+o=vec4(mix(col,uFog,clamp(f,0.,1.))+EM_*(1.-clamp(f,0.,1.)*.3),uAlpha);}`);
 let RT=null;try{const fs=`uniform vec3 uSun,uFog,uCam;uniform float uTime,uFogD,uHalf,uS,uN;uniform sampler2D uHM;
 uniform sampler2D uBM;uniform vec4 uOcc[9];uniform vec4 uIsl[12];uniform vec4 uLP[8];uniform vec4 uLC[8];
 uniform vec3 uSunC,uSunD;uniform float uAmbK,uDay,uNight;vec3 EM_=vec3(0.);
@@ -400,7 +403,10 @@ uniform sampler2D uGTex,uDTex;uniform vec4 uGR,uDR;uniform float uGT,uBld;
 vec3 gcol(vec2 xz){vec2 t=(uGR.xy+uGR.z-xz)/uGR.z,d=(uDR.xy+uDR.z-xz)/uDR.z;vec3 c=texture(uGTex,t).rgb,e=texture(uDTex,clamp(d,0.,1.)).rgb;float m=min(min(d.x,d.y),min(1.-d.x,1.-d.y));return mix(c,e,smoothstep(0.,.02,m))*1.02;}
 vec3 bwin(vec3 c,vec3 n,vec3 w){vec2 tg=normalize(vec2(-n.z,n.x)+1e-5);float a=w.y/3.7,b=dot(w.xz,tg)/3.1,fa=fwidth(a)+fwidth(b),fy=fract(a),fx=fract(b);
  float wall=step(abs(n.y),.3)*step(6.5,w.y)*step(.5,uBld),m=step(.3,fy)*step(fy,.86)*step(.14,fx)*step(fx,.86)*(1.-smoothstep(.2,.5,fa))*wall;
- c=mix(c,vec3(.17,.22,.29),wall*.3*smoothstep(.2,.5,fa));float lit=step(.62,fract(sin(dot(vec3(floor(a),floor(b),dot(floor(w.xz/23.),vec2(1.7,9.3))),vec3(12.9898,78.233,37.719)))*43758.5453));EM_=uNight*vec3(1.,.78,.45)*(m*lit*1.1+wall*smoothstep(.2,.5,fa)*.13*(.4+fract(sin(dot(floor(w.xz/31.),vec2(5.13,9.71)))*4375.5)));return mix(c,vec3(.15,.2,.27)+c*.18,m*.8);}
+ c=mix(c,vec3(.17,.22,.29),wall*.3*smoothstep(.2,.5,fa));EM_=vec3(0.);if(uNight>.01&&wall>0.){float bh=fract(sin(dot(floor(w.xz/31.),vec2(5.13,9.71)))*4375.5),L=clamp(ceil(log2(max(fa,1e-4)*3.)),0.,4.),sc=exp2(L);vec2 g=vec2(b,a)/sc,f=fract(g);float e=clamp(fa/sc,.02,.5)*.5;
+ vec2 lo=smoothstep(vec2(.14,.3)-e,vec2(.14,.3)+e,f),hi=1.-smoothstep(vec2(.86)-e,vec2(.86)+e,f);
+ float lit=step(.62,fract(sin(dot(vec3(floor(g),L*7.1+bh*13.),vec3(12.9898,78.233,37.719)))*43758.5453));
+ EM_=uNight*vec3(1.,.78,.45)*(lo.x*lo.y*hi.x*hi.y*lit*(1.1+.2*L)+.04*bh);}return mix(c,vec3(.15,.2,.27)+c*.18,m*.8);}
 uniform vec2 uShore;float landH(vec2 xz){vec2 t=((xz+uHalf)/uS+.5)/uN;if(t.x<0.||t.y<0.||t.x>1.||t.y>1.)return(xz.x>uHalf||(xz.y>uHalf&&xz.x>uShore.x)||(xz.y<-uHalf&&xz.x>uShore.y))?3.:-9.;return textureLod(uHM,t,0.).r;}
 float hmB(vec2 xz){vec2 t=(uGR.xy+uGR.z-xz)/uGR.z;return max(hm(xz),textureLod(uBM,t,0.).r*600.);}
 vec3 sky(vec3 d){float h=d.y;vec3 zen=mix(vec3(.004,.008,.025),vec3(.16,.36,.68),uDay),low=mix(vec3(.01,.012,.02),vec3(.55,.62,.68),uDay);
@@ -439,7 +445,7 @@ else{float sh=dist>11000.?1.:shadowRay(vW+n*1.5);float d=max(dot(n,uSun),0.)*sh;
  if(uTwo>.5){vec3 r=reflect(-v,n);float F=.04+.96*pow(1.-max(dot(n,v),0.),5.);vec3 env=r.y>0.?sky(r):traceRefl(vW,r);
   col=mix(col,env,clamp(F*uSpec*1.8,0.,1.))+pow(max(dot(r,uSun),0.),90.)*sh*uSunC*uSpec*1.5;}
  else col+=uSpec*pow(max(dot(n,normalize(uSun+v)),0.),40.)*uSunC*.65*sh;}
-o=vec4(mix(col,uFog,fogF(dist,vW.y))+EM_*(1.-fogF(dist,vW.y)*.6),uAlpha);}`;RT={mesh:prog(`layout(location=0)in vec3 aP;layout(location=1)in vec3 aN;layout(location=2)in vec3 aC;
+o=vec4(mix(col,uFog,fogF(dist,vW.y))+EM_*(1.-fogF(dist,vW.y)*.3),uAlpha);}`;RT={mesh:prog(`layout(location=0)in vec3 aP;layout(location=1)in vec3 aN;layout(location=2)in vec3 aC;
 uniform mat4 uVP,uM;out vec3 vN,vC,vW,vB;
 void main(){int ix_=gl_VertexID%3;vB=vec3(ix_==0?1.:0.,ix_==1?1.:0.,ix_==2?1.:0.);vec4 w=uM*vec4(aP,1.);vW=w.xyz;vN=mat3(uM)*aN;vC=aC;gl_Position=uVP*w;}`,fs),sky:prog(`const vec2 P[3]=vec2[](vec2(-1,-1),vec2(3,-1),vec2(-1,3));out vec2 q;
 void main(){q=P[gl_VertexID];gl_Position=vec4(q,.99999,1.);}`,`uniform vec3 uSun,uFog,uCam;uniform float uTime,uFogD,uHalf,uS,uN;uniform sampler2D uHM;
